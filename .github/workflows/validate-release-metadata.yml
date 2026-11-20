@@ -189,12 +189,14 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
 
-      - uses: actions/checkout@v7.0.1
+      - name: Checkout Code
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0 # Fetch main and the latest release tag to compare against
 
-      - uses: actions/setup-python@v7.1.0
+      - name: Set Up Python
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.14"
 

@@ -34,13 +34,14 @@ concurrency:
 
 jobs:
   ghcr-cleanup-image:
-    name: ghcr cleanup action
+    name: Clean Up CI Images
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write # Delete old images from GitHub Container Registry
     steps:
-      - uses: dataaxiom/ghcr-cleanup-action@v1.2.2
+      - name: Delete Old CI Images
+        uses: dataaxiom/ghcr-cleanup-action@v1.2.2
         with:
           package: newrelic-python-agent-ci
           exclude-tags: latest

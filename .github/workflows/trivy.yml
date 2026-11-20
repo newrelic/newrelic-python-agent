@@ -37,6 +37,17 @@ jobs:
       security-events: write # Upload SARIF results to code scanning
 
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            check.trivy.dev:443
+            github.com:443
+            mirror.gcr.io:443
+
       # Git Checkout
       - name: Checkout Code
         uses: actions/checkout@v7.0.1

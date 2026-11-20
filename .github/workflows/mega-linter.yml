@@ -44,6 +44,12 @@ jobs:
       issues: write # Post linter reports as comments
       pull-requests: write # Post linter reports on PRs
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
       # Git Checkout
       - name: Checkout Code
         uses: actions/checkout@v7.0.1

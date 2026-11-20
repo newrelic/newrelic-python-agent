@@ -57,6 +57,12 @@ jobs:
       pull-requests: write # Open the bump PR
 
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
       - name: Checkout Code
         uses: actions/checkout@v7.0.1
         with:

@@ -39,6 +39,16 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            release-assets.githubusercontent.com:443
+
       - name: Checkout Code
         uses: actions/checkout@v7.0.1
         with:

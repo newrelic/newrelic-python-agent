@@ -68,6 +68,15 @@ jobs:
     # Keep these steps in an isolated job so write access is only granted for the release lookup.
     # Add any future validation steps to the other jobs and not this one to keep permissions minimal.
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+
       - name: Determine if Repository is a Fork or Official
         id: repo
         run: |
@@ -151,6 +160,15 @@ jobs:
       tag_exists: ${{ steps.existing.outputs.tag_exists }}
 
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+
       # Validates deployment target only for the Deploy workflow.
       # Only pypi is allowed on the official repo, and only testpypi or github-only on forks.
       - name: Validate Deployment Target

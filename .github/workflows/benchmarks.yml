@@ -34,6 +34,12 @@ jobs:
     if: always() # Always run, even on cancellation or failure
     needs: benchmark
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
       - name: Status
         env:
           ANY_CANCELLED: ${{ contains(needs.*.result, 'cancelled') }}
@@ -69,6 +75,12 @@ jobs:
       PYTHON_VERSION: ${{ matrix.python }}
 
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
       - name: Checkout Code
         uses: actions/checkout@v7.0.1
         with:

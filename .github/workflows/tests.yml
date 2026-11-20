@@ -42,7 +42,8 @@ jobs:
   # ========================================
 
   tests:
-    name: Aggregate Test Results
+    # Provides a Github status for all tests passing
+    name: All Tests
     runs-on: ubuntu-24.04
     if: always() # Always run, even on cancellation or failure
     needs:
@@ -76,6 +77,12 @@ jobs:
       - valkey
 
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
       - name: Status
         env:
           ANY_CANCELLED: ${{ contains(needs.*.result, 'cancelled') }}
@@ -94,13 +101,19 @@ jobs:
 
   # Combine and upload coverage data
   coverage:
-    name: Combine and Upload Coverage
+    name: Report Test Coverage
     runs-on: ubuntu-24.04
     # Don't run this job if triggered by Dependabot, but otherwise run it regardless of success or failure
     if: ${{ (github.actor != 'dependabot[bot]') && (success() || failure()) }} # Does not run on cancelled workflows
     needs: tests
 
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
       - name: Checkout Code
         uses: actions/checkout@v7.0.1
         with:
@@ -139,6 +152,12 @@ jobs:
     needs: tests
 
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
       - name: Checkout Code
         uses: actions/checkout@v7.0.1
         with:
@@ -325,6 +344,12 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
       - name: Checkout Code
         uses: actions/checkout@v7.0.1
         with:
@@ -403,6 +428,12 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
       - name: Checkout Code
         uses: actions/checkout@v7.0.1
         with:

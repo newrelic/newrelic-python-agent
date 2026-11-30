@@ -28,6 +28,10 @@ from newrelic.common.object_wrapper import ObjectProxy, wrap_function_wrapper
 from newrelic.common.package_version_utils import get_package_version
 from newrelic.common.signature import bind_args
 
+# The openai SDK depends on a vendored httpx (imported as "httpx2" in recent versions); resolve it
+# from the SDK rather than importing httpx directly so this stays correct across SDK versions.
+_httpx = getattr(openai._base_client, "httpx2", None) or openai._base_client.httpx
+
 OPENAI_VERSION = get_package_version("openai")
 OPENAI_VERSION_TUPLE = tuple(map(int, OPENAI_VERSION.split(".")))
 OPENAI_V1 = OPENAI_VERSION_TUPLE >= (1,)
@@ -913,7 +917,10 @@ def _record_responses_failure(*, transaction, linking_metadata, completion_id, k
         error = kwargs.get("error")
         error = error if isinstance(error, dict) else {}
         try:
-            raise openai.APIError(message=error.get("message") or "Response failed", request=None, body=error)
+            # `request` object in this case is a dummy object.  This is to handle the
+            # check for a request object (even through it is not used in our case):
+            # https://github.com/openai/openai-python/pull/4316
+            raise openai.APIError(message=error.get("message") or "Response failed", request=_httpx.Request("POST", "https://api.openai.com/v1/responses"), body=error)
         except openai.APIError as exc:
             _record_completion_error(
                 transaction=transaction,

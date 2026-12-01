@@ -40,7 +40,7 @@ jobs:
       contents: read
       packages: write # Delete old images from GitHub Container Registry
     steps:
-      - uses: dataaxiom/ghcr-cleanup-action@v1.2.2
+      - uses: dataaxiom/ghcr-cleanup-action@v1.3.0
         with:
           package: newrelic-python-agent-ci
           exclude-tags: latest

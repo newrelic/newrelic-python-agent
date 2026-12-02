@@ -18,6 +18,7 @@ from newrelic.api.transaction import current_transaction
 from newrelic.common.object_wrapper import wrap_function_wrapper
 from newrelic.common.signature import bind_args
 from newrelic.core.config import global_settings
+from newrelic.core.opentelemetry_supportability import record_opentelemetry_supportability_metric
 
 ###########################################
 #   Context Instrumentation
@@ -368,6 +369,16 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
     return result
 
 
+def wrap_get_meter(wrapped, instance, args, kwargs):
+    application = application_instance(activate=False)
+    settings = application.settings or global_settings()
+
+    if settings and settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled:
+        record_opentelemetry_supportability_metric("Supportability/Metrics/Python/OpenTelemetryBridge/getMeter")
+
+    return wrapped(*args, **kwargs)
+
+
 def wrap_set_meter_provider(wrapped, instance, args, kwargs):
     # This needs to act as a singleton, like the agent instance.
     # We should initialize the agent here as well, if there is
@@ -419,6 +430,7 @@ def wrap_get_meter_provider(wrapped, instance, args, kwargs):
 def instrument_MeterProvider(module):
     if hasattr(module, "MeterProvider"):
         wrap_function_wrapper(module, "MeterProvider.__init__", wrap_MeterProvider)
+        wrap_function_wrapper(module, "MeterProvider.get_meter", wrap_get_meter)
 
 
 def instrument_meter_api(module):

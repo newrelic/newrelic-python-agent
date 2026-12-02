@@ -50,6 +50,9 @@ on:
       is_draft:
         description: "Whether the existing release is a draft"
         value: ${{ jobs.fetch-release.outputs.is_draft }}
+      source_date_epoch:
+        description: "Committer timestamp of the release commit, used as SOURCE_DATE_EPOCH for reproducible builds"
+        value: ${{ jobs.validate-metadata.outputs.source_date_epoch }}
 
 permissions: {}
 
@@ -158,6 +161,7 @@ jobs:
       contents: read
     outputs:
       tag_exists: ${{ steps.existing.outputs.tag_exists }}
+      source_date_epoch: ${{ steps.commit-timestamp.outputs.source_date_epoch }}
 
     steps:
       - name: Harden Runner
@@ -212,6 +216,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # Fetch main and the latest release tag to compare against
+
+      # Pins build timestamps to the release commit so builds are reproducible.
+      - name: Fetch Release Commit Timestamp
+        id: commit-timestamp
+        run: |
+          timestamp="$(git log -1 --format=%ct HEAD)"
+          # Must be a positive integer with no leading zeros, which also rejects empty and zero.
+          if [[ ! "${timestamp}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid commit timestamp '${timestamp}' for release commit $(git rev-parse HEAD)."
+            exit 1
+          fi
+          echo "Release commit timestamp: ${timestamp} ($(date --utc --date="@${timestamp}"))"
+          echo "source_date_epoch=${timestamp}" >> "${GITHUB_OUTPUT}"
 
       - name: Set Up Python
         uses: actions/setup-python@v7.1.0

@@ -79,6 +79,8 @@ jobs:
       - name: Build Wheels
         uses: pypa/cibuildwheel@v4.3.5
         env:
+          SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
+          CIBW_ENVIRONMENT_PASS_LINUX: SOURCE_DATE_EPOCH
           # Builds both manylinux and musllinux for this Python version.
           CIBW_BUILD: "${{ matrix.python }}-*"
           CIBW_ARCHS_LINUX: native
@@ -128,6 +130,11 @@ jobs:
       - name: Build Wheels
         uses: pypa/cibuildwheel@v4.3.5
         env:
+          SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
+          # MSVC reads extra flags from these env vars. /Brepro replaces the
+          # link timestamp in the PE header with a hash of the binary's contents.
+          CL: /Brepro
+          LINK: /Brepro
           CIBW_BUILD: "${{ matrix.python }}-*"
           CIBW_ARCHS_WINDOWS: native
           # Constrain build and test dependencies from a hash-locked file.
@@ -175,6 +182,15 @@ jobs:
       - name: Build Source Package
         run: |
           pyproject-build --sdist --dependency-constraints-txt=.github/requirements/release-backend.txt
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
+
+      # Repack the tarball deterministically. Must run before checksums are computed.
+      - name: Normalize Source Package
+        run: |
+          python .github/scripts/normalize-sdist.py ./dist/*.tar.gz
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
 
       - name: Prepare Checksum Files
         working-directory: ./dist

@@ -1233,10 +1233,9 @@ def _record_responses_stream_event(stream_proxy, event):
         stream_proxy._nr_openai_attrs["response.usage"] = response["response.usage"]
         stream_proxy._nr_openai_attrs["finish_reason"] = response["finish_reason"]
         stream_proxy._nr_openai_attrs["error"] = response["error"]
-        # Terminal events are always last, and unlike Chat Completions there is no [DONE] sentinel. Consumers
-        # such as Strands stop iterating here so StopIteration is never raised, which would leave the FunctionTrace
-        # open and prevent the parent spans from being recorded. Any later chunk or StopIteration is ignored since
-        # the proxy is marked as finalized.
+        # With Responses, there is no [DONE] sentinel. If a StopIteration is never raised, the FunctionTrace
+        # is left open which prevents the parent spans from being recorded. We record the relevant events
+        # here and finalize the proxy to avoid this.
         _record_events_on_stop_iteration(stream_proxy, current_transaction(), request_timestamp)
     elif event_type in ("error", "response.error"):
         # Error events carry the error details at the top level rather than on a Response object. Consumers

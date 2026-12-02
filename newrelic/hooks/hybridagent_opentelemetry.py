@@ -23,7 +23,6 @@ from newrelic.api.time_trace import current_trace
 from newrelic.api.transaction import current_transaction
 from newrelic.common.object_wrapper import wrap_function_wrapper
 from newrelic.common.signature import bind_args
-from newrelic.common.agent_http import BaseClient
 from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.core.config import global_settings
 

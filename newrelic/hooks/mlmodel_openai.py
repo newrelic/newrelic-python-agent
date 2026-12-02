@@ -908,21 +908,13 @@ def _failed_response_kwargs(return_val, kwargs):
 
 def _record_responses_failure(*, transaction, linking_metadata, completion_id, kwargs, ft, request_timestamp):
     # A failed Response arrives as a normal return value rather than an exception, so raise the
-    # APIError the SDK uses for other failures to give notice_error an active exception to capture.
+    # OpenAIError the SDK uses for other failures to give notice_error an active exception to capture.
     try:
         error = kwargs.get("error")
         error = error if isinstance(error, dict) else {}
         try:
-            # The openai SDK depends on a vendored httpx (imported as "httpx2" in recent
-            # versions); resolve it from the SDK rather than importing httpx directly so
-            # this stays correct across SDK versions.
-            _httpx = getattr(openai._base_client, "httpx2", None) or openai._base_client.httpx
-
-            # `request` object in this case is a dummy object.  This is to handle the
-            # check for a request object (even though it is not used in our case):
-            # https://github.com/openai/openai-python/pull/4316
-            raise openai.APIError(message=error.get("message") or "Response failed", request=_httpx.Request("POST", "https://api.openai.com/v1/responses"), body=error)
-        except openai.APIError as exc:
+            raise openai.OpenAIError()
+        except openai.OpenAIError as exc:
             _record_completion_error(
                 transaction=transaction,
                 linking_metadata=linking_metadata,

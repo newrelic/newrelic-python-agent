@@ -913,7 +913,7 @@ def _record_responses_failure(*, transaction, linking_metadata, completion_id, k
         error = kwargs.get("error")
         error = error if isinstance(error, dict) else {}
         try:
-            raise openai.OpenAIError()
+            raise openai.OpenAIError
         except openai.OpenAIError as exc:
             _record_completion_error(
                 transaction=transaction,

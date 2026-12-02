@@ -16,6 +16,7 @@ import time
 import os
 from pathlib import Path
 from pprint import pprint
+import logging
 
 from newrelic.api.application import application_instance
 from newrelic.api.time_trace import current_trace
@@ -25,6 +26,8 @@ from newrelic.common.signature import bind_args
 from newrelic.common.agent_http import BaseClient
 from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.core.config import global_settings
+
+_logger = logging.getLogger(__name__)
 
 ###########################################
 #   Context Instrumentation
@@ -430,9 +433,9 @@ def instrument_MeterProvider(module):
 
 def wrap_requests_transport_request(wrapped, instance, args, kwargs):
     application = application_instance()
-    settings = getattr(application, "settings", None) or global_settings()
+    settings = application.settings or global_settings()
 
-    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled) or (settings and not settings.audit_log_file):
+    if settings and not ((settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled) or settings.audit_log_file):
         return wrapped(*args, **kwargs)
 
     # Manually print the required information to the audit log.
@@ -455,6 +458,9 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
     request_headers = bound_args.get("headers")
     request_body = bound_args.get("data")
     request_byte_count = len(request_body) if request_body else 0
+
+    if not url or not request_headers or not request_body:
+        _logger.warning("No URL, headers, and/or body found for request.  Report this issue to New Relic support.")
 
     if request_headers:
         request_headers = {

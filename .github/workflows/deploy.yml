@@ -83,7 +83,8 @@ jobs:
           CIBW_BUILD: "${{ matrix.python }}-*"
           CIBW_ARCHS_LINUX: native
           # Constrain build and test dependencies from a hash-locked file.
-          CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-build.txt"
+          CIBW_DEPENDENCY_VERSIONS: .github/requirements/release-frontend.txt
+          CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-backend.txt"
           CIBW_BEFORE_TEST: "python -m pip install --require-hashes -r {project}/.github/requirements/release-test.txt"
           CIBW_TEST_COMMAND_LINUX: "export PYTHONPATH={project}/tests; pytest {project}/tests/agent_unittests -vx"
 
@@ -130,7 +131,8 @@ jobs:
           CIBW_BUILD: "${{ matrix.python }}-*"
           CIBW_ARCHS_WINDOWS: native
           # Constrain build and test dependencies from a hash-locked file.
-          CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-build.txt"
+          CIBW_DEPENDENCY_VERSIONS: .github/requirements/release-frontend.txt
+          CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-backend.txt"
           CIBW_BEFORE_TEST: "python -m pip install --require-hashes -r {project}/.github/requirements/release-test.txt"
           CIBW_TEST_COMMAND_WINDOWS: "set PYTHONPATH={project}/tests; pytest {project}/tests/agent_unittests -vx"
 
@@ -167,11 +169,12 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          pip install --require-hashes -r .github/requirements/release-build.txt
+          pip install pip --require-hashes --constraint .github/requirements/release-frontend.txt
+          pip install build --require-hashes --constraint .github/requirements/release-frontend.txt
 
       - name: Build Source Package
         run: |
-          pyproject-build --sdist --dependency-constraints-txt=.github/requirements/release-build.txt
+          pyproject-build --sdist --dependency-constraints-txt=.github/requirements/release-backend.txt
 
       - name: Prepare Checksum Files
         working-directory: ./dist

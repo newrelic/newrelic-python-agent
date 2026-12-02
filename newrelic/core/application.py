@@ -622,6 +622,14 @@ class Application:
             opentelemetry_bridge = "enabled" if configuration.opentelemetry.enabled else "disabled"
             internal_metric(f"Supportability/Tracing/Python/OpenTelemetryBridge/{opentelemetry_bridge}", 1)
 
+            # OpenTelemetry Bridge metrics toggle metric
+            opentelemetry_bridge_metrics = (
+                "enabled"
+                if configuration.opentelemetry.enabled and configuration.opentelemetry.metrics.enabled
+                else "disabled"
+            )
+            internal_metric(f"Supportability/Metrics/Python/OpenTelemetryBridge/{opentelemetry_bridge_metrics}", 1)
+
         self._stats_engine.merge_custom_metrics(internal_metrics.metrics())
 
         # Update the active session in this object. This will the

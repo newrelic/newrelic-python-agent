@@ -35,3 +35,67 @@ def test_get_meter(meter_provider, application):
     meter_provider.get_meter("")
 
     application.harvest()
+
+
+@validate_metric_payload(metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_counter", 1)])
+def test_create_counter(meter_provider, application):
+    meter = meter_provider.get_meter("test_meter")
+    meter.create_counter("test_create_counter")
+
+    application.harvest()
+
+
+@validate_metric_payload(
+    metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_up_down_counter", 1)]
+)
+def test_create_up_down_counter(meter_provider, application):
+    meter = meter_provider.get_meter("test_meter")
+    meter.create_up_down_counter("test_create_up_down_counter")
+
+    application.harvest()
+
+
+@validate_metric_payload(metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_histogram", 1)])
+def test_create_histogram(meter_provider, application):
+    meter = meter_provider.get_meter("test_meter")
+    meter.create_histogram("test_create_histogram")
+
+    application.harvest()
+
+
+@validate_metric_payload(metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_gauge", 1)])
+def test_create_gauge(meter_provider, application):
+    meter = meter_provider.get_meter("test_meter")
+    meter.create_gauge("test_create_gauge")
+
+    application.harvest()
+
+
+@validate_metric_payload(
+    metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_observable_counter", 1)]
+)
+def test_create_observable_counter(meter_provider, application):
+    meter = meter_provider.get_meter("test_meter")
+    meter.create_observable_counter("test_create_observable_counter")
+
+    application.harvest()
+
+
+@validate_metric_payload(
+    metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_observable_up_down_counter", 1)]
+)
+def test_create_observable_up_down_counter(meter_provider, application):
+    meter = meter_provider.get_meter("test_meter")
+    meter.create_observable_up_down_counter("test_create_observable_up_down_counter")
+
+    application.harvest()
+
+
+@validate_metric_payload(
+    metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_observable_gauge", 1)]
+)
+def test_create_observable_gauge(meter_provider, application):
+    meter = meter_provider.get_meter("test_meter")
+    meter.create_observable_gauge("test_create_observable_gauge")
+
+    application.harvest()

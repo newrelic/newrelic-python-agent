@@ -369,13 +369,21 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
     return result
 
 
-def wrap_get_meter(wrapped, instance, args, kwargs):
+def _record_metrics_supportability_metric(name):
     application = application_instance(activate=False)
     settings = application.settings or global_settings()
 
     if settings and settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled:
-        record_opentelemetry_supportability_metric("Supportability/Metrics/Python/OpenTelemetryBridge/getMeter")
+        record_opentelemetry_supportability_metric(f"Supportability/Metrics/Python/OpenTelemetryBridge/{name}")
 
+
+def wrap_get_meter(wrapped, instance, args, kwargs):
+    _record_metrics_supportability_metric("getMeter")
+    return wrapped(*args, **kwargs)
+
+
+def wrap_Meter_create_instrument(wrapped, instance, args, kwargs):
+    _record_metrics_supportability_metric(f"meter/{wrapped.__name__}")
     return wrapped(*args, **kwargs)
 
 
@@ -427,10 +435,26 @@ def wrap_get_meter_provider(wrapped, instance, args, kwargs):
     return meter_provider
 
 
+_meter_create_methods = (
+    "create_counter",
+    "create_up_down_counter",
+    "create_histogram",
+    "create_gauge",
+    "create_observable_counter",
+    "create_observable_up_down_counter",
+    "create_observable_gauge",
+)
+
+
 def instrument_MeterProvider(module):
     if hasattr(module, "MeterProvider"):
         wrap_function_wrapper(module, "MeterProvider.__init__", wrap_MeterProvider)
         wrap_function_wrapper(module, "MeterProvider.get_meter", wrap_get_meter)
+
+    if hasattr(module, "Meter"):
+        for method_name in _meter_create_methods:
+            if hasattr(module.Meter, method_name):
+                wrap_function_wrapper(module, f"Meter.{method_name}", wrap_Meter_create_instrument)
 
 
 def instrument_meter_api(module):

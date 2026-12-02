@@ -72,6 +72,9 @@ def decode_payload(data):
 @pytest.fixture
 def set_system_cert_paths(monkeypatch):
     """Point the system default cafile/capath at the given paths."""
+    # On Windows, load_default_certs() always loads the Windows cert stores on top of the
+    # OpenSSL defaults. Disable them so only the given paths provide trusted certs.
+    monkeypatch.setattr(ssl.SSLContext, "_windows_cert_stores", (), raising=False)
 
     def _set_system_cert_paths(cafile, capath=None):
         monkeypatch.setenv("SSL_CERT_FILE", str(cafile))

@@ -19,11 +19,11 @@ from testing_support.validators.validate_otel_dimensional_metrics import validat
 from newrelic.core.agent import agent_instance
 from newrelic.core.config import global_settings
 
-expected_counter1 = [(5, {})]
-expected_counter2 = [(5, {"attribute_key2": "attribute_value2"}), (7.5, {})]
-expected_counter3 = [(4.5, {"attribute_key3": "attribute_value3"})]
-expected_counter4 = [(1, {})]
-expected_counter5 = [(10, {})]
+expected_counter1 = [("counter1", 5, {})]
+expected_counter2 = [("counter2", 5, {"attribute_key2": "attribute_value2"}), ("counter2", 7.5, {})]
+expected_counter3 = [("OtherTransaction/SomeName", 4.5, {"attribute_key3": "attribute_value3"})]
+expected_counter4 = [("MessageBroker/ServiceBus/PartyBus/Named/George", 1, {})]
+expected_counter5 = [("HttpDispatcher", 10, {})]
 
 
 @pytest.mark.parametrize(
@@ -81,7 +81,7 @@ expected_counter5 = [(10, {})]
         ),  # Include counter1, counter2, counter5
     ],
     ids=[
-        "internal_exclude_counter3",
+        "internal_exclude_counter3_4_5",
         "exclude_all",
         "exclude_all_with_include_all",
         "include_all",

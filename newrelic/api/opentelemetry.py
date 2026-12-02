@@ -1097,8 +1097,9 @@ def views_generator():
     user_exclude = settings.opentelemetry.metrics.exclude
 
     # User include set overrides internal exclude set
-    include_mask = NEW_RELIC_METRICS & user_include
-    final_include_set = include_mask ^ user_include
+    # include_mask = NEW_RELIC_METRICS & user_include
+    # final_include_set = include_mask ^ user_include
+    final_include_set = user_include - NEW_RELIC_METRICS
 
     # User exclude set overrides user include set
     final_include_set -= user_exclude

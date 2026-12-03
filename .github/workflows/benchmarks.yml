@@ -29,7 +29,7 @@ jobs:
   # Aggregate Benchmark Results
   # ===========================
   benchmarks:
-    name: Aggregate Benchmark Results
+    name: All Benchmarks
     runs-on: ubuntu-24.04
     if: always() # Always run, even on cancellation or failure
     needs: benchmark
@@ -60,7 +60,7 @@ jobs:
   # Benchmarks Run Directly On Runners
   # ==================================
   benchmark:
-    name: Run Benchmarks on Python ${{ matrix.python }}
+    name: Benchmark Python ${{ matrix.python }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

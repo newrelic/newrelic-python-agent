@@ -186,7 +186,7 @@ jobs:
   # ======================================
 
   linux:
-    name: Linux x86 Tests
+    name: Agent Tests on Linux x86
     env:
       TOTAL_GROUPS: 2
 
@@ -258,7 +258,7 @@ jobs:
           retention-days: 1
 
   linux_arm64:
-    name: Linux ARM64 Tests
+    name: Agent Tests on Linux ARM64
     env:
       TOTAL_GROUPS: 2
 
@@ -330,7 +330,7 @@ jobs:
           retention-days: 1
 
   windows:
-    name: Windows x86 Tests
+    name: Agent Tests on Windows x86
     env:
       TOTAL_GROUPS: 1
       UV_PYTHON_DOWNLOADS: "manual"
@@ -414,7 +414,7 @@ jobs:
           retention-days: 1
 
   windows_arm64:
-    name: Windows ARM64 Tests
+    name: Agent Tests on Windows ARM64
     env:
       TOTAL_GROUPS: 1
       UV_PYTHON_DOWNLOADS: "manual"

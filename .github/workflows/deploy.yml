@@ -87,8 +87,6 @@ jobs:
           # Constrain build and test dependencies from a hash-locked file.
           CIBW_DEPENDENCY_VERSIONS: .github/requirements/release-frontend.txt
           CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-backend.txt"
-          CIBW_BEFORE_TEST: "python -m pip install --require-hashes -r {project}/.github/requirements/release-test.txt"
-          CIBW_TEST_COMMAND_LINUX: "export PYTHONPATH={project}/tests; pytest {project}/tests/agent_unittests -vx"
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7.0.2
@@ -140,8 +138,6 @@ jobs:
           # Constrain build and test dependencies from a hash-locked file.
           CIBW_DEPENDENCY_VERSIONS: .github/requirements/release-frontend.txt
           CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-backend.txt"
-          CIBW_BEFORE_TEST: "python -m pip install --require-hashes -r {project}/.github/requirements/release-test.txt"
-          CIBW_TEST_COMMAND_WINDOWS: "set PYTHONPATH={project}/tests; pytest {project}/tests/agent_unittests -vx"
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7.0.2

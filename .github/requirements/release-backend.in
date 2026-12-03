@@ -12,13 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# ====================================================================================================
-# Test dependencies installed by cibuildwheel before running agent_unittests against each built wheel.
+# ========================================================
+# Build requirements for wheels and sdist
 #
 # Regenerate the lock files from the repository root with:
 #   .github/requirements/update-constraints.sh
-# ====================================================================================================
+# ========================================================
 
-certifi
-pytest
-WebTest
+# Mirrors [build-system].requires in pyproject.toml.
+setuptools>=61.2
+setuptools_scm>=6.4,<10
+pip>=26.3  # Minimum version that enforces hashes

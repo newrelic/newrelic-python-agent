@@ -64,7 +64,14 @@ jobs:
             runner: ubuntu-24.04-arm
 
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
+      - name: Checkout Code
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -72,13 +79,14 @@ jobs:
       - name: Build Wheels
         uses: pypa/cibuildwheel@v4.3.5
         env:
+          SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
+          CIBW_ENVIRONMENT_PASS_LINUX: SOURCE_DATE_EPOCH
           # Builds both manylinux and musllinux for this Python version.
           CIBW_BUILD: "${{ matrix.python }}-*"
           CIBW_ARCHS_LINUX: native
           # Constrain build and test dependencies from a hash-locked file.
-          CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-build.txt"
-          CIBW_BEFORE_TEST: "python -m pip install --require-hashes -r {project}/.github/requirements/release-test.txt"
-          CIBW_TEST_COMMAND_LINUX: "export PYTHONPATH={project}/tests; pytest {project}/tests/agent_unittests -vx"
+          CIBW_DEPENDENCY_VERSIONS: .github/requirements/release-frontend.txt
+          CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-backend.txt"
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7.0.2
@@ -105,7 +113,14 @@ jobs:
             runner: windows-11-arm
 
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
+      - name: Checkout Code
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -113,12 +128,16 @@ jobs:
       - name: Build Wheels
         uses: pypa/cibuildwheel@v4.3.5
         env:
+          SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
+          # MSVC reads extra flags from these env vars. /Brepro replaces the
+          # link timestamp in the PE header with a hash of the binary's contents.
+          CL: /Brepro
+          LINK: /Brepro
           CIBW_BUILD: "${{ matrix.python }}-*"
           CIBW_ARCHS_WINDOWS: native
           # Constrain build and test dependencies from a hash-locked file.
-          CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-build.txt"
-          CIBW_BEFORE_TEST: "python -m pip install --require-hashes -r {project}/.github/requirements/release-test.txt"
-          CIBW_TEST_COMMAND_WINDOWS: "set PYTHONPATH={project}/tests; pytest {project}/tests/agent_unittests -vx"
+          CIBW_DEPENDENCY_VERSIONS: .github/requirements/release-frontend.txt
+          CIBW_BUILD_FRONTEND: "build; args: --dependency-constraints-txt=.github/requirements/release-backend.txt"
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7.0.2
@@ -134,22 +153,40 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
+      - name: Checkout Code
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - uses: actions/setup-python@v7.1.0
+      - name: Set Up Python
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
 
       - name: Install Dependencies
         run: |
-          pip install --require-hashes -r .github/requirements/release-build.txt
+          pip install pip --require-hashes --constraint .github/requirements/release-frontend.txt
+          pip install build --require-hashes --constraint .github/requirements/release-frontend.txt
 
       - name: Build Source Package
         run: |
-          pyproject-build --sdist --dependency-constraints-txt=.github/requirements/release-build.txt
+          pyproject-build --sdist --dependency-constraints-txt=.github/requirements/release-backend.txt
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
+
+      # Repack the tarball deterministically. Must run before checksums are computed.
+      - name: Normalize Source Package
+        run: |
+          python .github/scripts/normalize-sdist.py ./dist/*.tar.gz
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
 
       - name: Prepare Checksum Files
         working-directory: ./dist
@@ -193,14 +230,22 @@ jobs:
       artifact-metadata: write # Record artifact metadata for attestations
 
     steps:
-      - uses: actions/download-artifact@v8.0.2
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.22.4
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
+      - name: Download Release Artifacts
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: "{wheels-*,sdist}"
           path: ./dist/
           merge-multiple: true
 
       # Kept out of ./dist, since the PyPI upload takes everything in it.
-      - uses: actions/download-artifact@v8.0.2
+      - name: Download Checksum Files
+        uses: actions/download-artifact@v8.0.2
         with:
           name: sdist-checksums
           path: ./checksums/

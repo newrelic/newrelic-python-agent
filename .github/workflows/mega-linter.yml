@@ -47,7 +47,7 @@ jobs:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.22.4
         with:
-          disable-sudo: true
+          disable-sudo: false  # Used in prepare commit
           egress-policy: audit
 
       # Git Checkout

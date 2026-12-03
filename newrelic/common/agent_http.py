@@ -12,8 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import logging
 import os
-import ssl
 import sys
 import time
 import zlib
@@ -28,6 +28,8 @@ from newrelic.common.object_wrapper import patch_function_wrapper
 from newrelic.core.internal_metrics import internal_count_metric, internal_metric
 from newrelic.network.exceptions import NetworkInterfaceException
 from newrelic.packages import urllib3
+
+_logger = logging.getLogger(__name__)
 
 try:
     from ssl import get_default_verify_paths
@@ -257,33 +259,13 @@ class HttpClient(BaseClient):
         self._urlopen_kwargs = urlopen_kwargs = {}
 
         if self.CONNECTION_CLS.scheme == "https":
-            if not ca_bundle_path:
-                verify_path = get_default_verify_paths()
+            ssl_context = self._build_ssl_context(ca_bundle_path, disable_certificate_validation)
 
-                if not verify_path.cafile and not verify_path.capath:
-                    if sys.platform != "win32":
-                        # If there is no resolved cafile on POSIX platforms, assume the certifi certs
-                        # are required and report this condition as a supportability metric.
-                        ca_bundle_path = certs.where()
-                        internal_metric("Supportability/Python/Certificate/BundleRequired", 1)
-                    else:
-                        # If there is no resolved cafile on Windows, attempt to load the default certs.
-                        try:
-                            _context = ssl.SSLContext()
-                            _context.load_default_certs()
-                            system_certs = _context.get_ca_certs()
-                        except Exception:
-                            system_certs = None
-
-                        # If we still can't find any certs after loading the default ones,
-                        # then assume the certifi certs are required. If we do find them,
-                        # we don't have to do anything. We let urllib3 handle loading the
-                        # default certs from Windows.
-                        if not system_certs:
-                            ca_bundle_path = certs.where()
-                            internal_metric("Supportability/Python/Certificate/BundleRequired", 1)
-
-            if ca_bundle_path:
+            if ssl_context is not None:
+                # Use the shared SSLContext we've constructed.
+                connection_kwargs["ssl_context"] = ssl_context
+            elif ca_bundle_path:
+                # Could not preload the bundle, let urllib3 report any problem at connect time.
                 if Path(ca_bundle_path).is_dir():
                     connection_kwargs["ca_cert_dir"] = ca_bundle_path
                 else:
@@ -311,6 +293,49 @@ class HttpClient(BaseClient):
         self._proxy = proxy
 
         self._connection_attr = None
+
+    @staticmethod
+    def _build_ssl_context(ca_bundle_path=None, disable_certificate_validation=False):
+        """Build the SSL context shared by all connections, or None if a user bundle can't be preloaded."""
+        context = urllib3.util.create_urllib3_context()
+        if disable_certificate_validation:
+            # Required before setting cert_reqs="NONE" on the connection.
+            context.check_hostname = False
+
+        if ca_bundle_path:
+            try:
+                if Path(ca_bundle_path).is_dir():
+                    context.load_verify_locations(capath=ca_bundle_path)
+                else:
+                    context.load_verify_locations(cafile=ca_bundle_path)
+            except Exception:
+                _logger.warning("Failed to load ca_bundle_path %r.", ca_bundle_path, exc_info=True)
+                return None
+            return context
+
+        try:
+            context.load_default_certs()
+            # load_default_certs() doesn't raise for a missing or empty cafile, so check what was loaded.
+            has_loaded_certs = bool(context.cert_store_stats().get("x509"))
+
+            # Hashed capath directories are loaded lazily and are not counted in the store stats.
+            capath = get_default_verify_paths().capath
+            has_capath_files = bool(capath) and Path(capath).is_dir() and any(Path(capath).iterdir())
+
+            certificate_bundle_required = not (has_loaded_certs or has_capath_files)
+        except Exception:
+            certificate_bundle_required = True
+
+        if certificate_bundle_required:
+            # No usable system certs, assume the certifi certs are required.
+            try:
+                context.load_verify_locations(cafile=certs.where())
+            except Exception:
+                _logger.warning("Failed to load certifi CA bundle.", exc_info=True)
+                return None
+            internal_metric("Supportability/Python/Certificate/BundleRequired", 1)
+
+        return context
 
     @staticmethod
     def _parse_proxy(scheme, host, port, username, password):

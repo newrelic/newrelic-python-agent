@@ -860,7 +860,9 @@ class Tracer(otel_api_trace.Tracer):
                     return otel_api_trace.INVALID_SPAN
             elif kind == otel_api_trace.SpanKind.CLIENT:
                 if transaction:
-                    if self.attributes.get("http.url") or self.attributes.get("http.method"):
+                    if any(key.startswith("gen_ai.") for key in self.attributes):
+                        nr_trace_type = FunctionTrace
+                    elif self.attributes.get("http.url") or self.attributes.get("http.method"):
                         nr_trace_type = ExternalTrace
                     else:
                         nr_trace_type = DatastoreTrace

@@ -540,21 +540,19 @@ def instrument_graphql_schema_get_field(module):
 def instrument_graphql_execute(module):
     if hasattr(module, "get_field_def"):
         wrap_function_wrapper(module, "get_field_def", wrap_get_field_def)
-    execution_class_name = "ExecutionContext" if hasattr(module, "ExecutionContext") else "Executor"
-    execution_class = getattr(module, execution_class_name, None)
-    if execution_class is not None and not getattr(execution_class, "_nr_graphql_instrumented", False):
-        wrap_function_wrapper(module, f"{execution_class_name}.__init__", wrap_executor_context_init)
 
-        if hasattr(execution_class, "resolve_field"):
-            wrap_function_wrapper(module, f"{execution_class_name}.resolve_field", wrap_resolve_field)
-        elif hasattr(execution_class, "execute_field"):
-            wrap_function_wrapper(module, f"{execution_class_name}.execute_field", wrap_resolve_field)
+    for class_name in ("ExecutionContext", "Executor"):
+        cls = getattr(module, class_name, None)
+        if cls is not None and not hasattr(cls.__init__, "_nr_wrapper"):
+            wrap_function_wrapper(module, f"{class_name}.__init__", wrap_executor_context_init)
 
-        if hasattr(execution_class, "execute_operation"):
-            wrap_function_wrapper(module, f"{execution_class_name}.execute_operation", wrap_execute_operation)
+            if hasattr(cls, "resolve_field"):
+                wrap_function_wrapper(module, f"{class_name}.resolve_field", wrap_resolve_field)
+            elif hasattr(cls, "execute_field"):
+                wrap_function_wrapper(module, f"{class_name}.execute_field", wrap_resolve_field)
 
-        # graphql-core 3.3 exports Executor from both execute and executor modules.
-        execution_class._nr_graphql_instrumented = True
+            if hasattr(cls, "execute_operation"):
+                wrap_function_wrapper(module, f"{class_name}.execute_operation", wrap_execute_operation)
 
     if hasattr(module, "resolve_field"):
         wrap_function_wrapper(module, "resolve_field", wrap_resolve_field)

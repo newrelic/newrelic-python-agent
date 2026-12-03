@@ -20,9 +20,10 @@ import tempfile
 from pathlib import Path
 
 import pytest
+import testing_support.certs as testing_certs
 from testing_support.http_client_recorder import HttpClientRecorder
 
-from newrelic.common import certs, system_info
+from newrelic.common import system_info
 from newrelic.common.agent_http import DeveloperModeClient
 from newrelic.common.encoding_utils import json_decode, serverless_payload_decode
 from newrelic.common.utilization import CommonUtilization
@@ -40,6 +41,7 @@ from newrelic.network.exceptions import (
 
 # Global constants used in tests
 APP_NAME = "test_app"
+TESTING_CERTS = str(testing_certs.CERT_PATH)
 IP_ADDRESS = AWS = AZURE = ECS = GCP = PCF = BOOT_ID = DOCKER = KUBERNETES = AZUREFUNCTION = AZUREAPPSERVICE = None
 BROWSER_MONITORING_DEBUG = "debug"
 BROWSER_MONITORING_LOADER = "loader"
@@ -573,27 +575,28 @@ def test_audit_logging():
     assert len(audit_log_contents) > 2
 
 
-@pytest.mark.parametrize("ca_bundle_path", (None, "custom"))
+@pytest.mark.parametrize("ca_bundle_path", (None, TESTING_CERTS))
 def test_ca_bundle_path(monkeypatch, ca_bundle_path):
-    # Pretend CA certificates are not available
-    class DefaultVerifyPaths:
-        cafile = None
-        capath = None
-
-        def __init__(self, *args, **kwargs):
-            pass
-
-    def get_ca_certs(purpose=None):
-        return []
-
-    monkeypatch.setattr(ssl, "DefaultVerifyPaths", DefaultVerifyPaths)  # Bypass OpenSSL default certs
-    if sys.platform == "win32":
-        monkeypatch.setattr(ssl.SSLContext, "get_ca_certs", get_ca_certs)  # Bypass Windows default certs
+    # Pretend system CA certificates are not available
+    monkeypatch.setattr(ssl.SSLContext, "load_default_certs", lambda self, *a, **k: None)
+    monkeypatch.setattr(
+        "newrelic.common.agent_http.get_default_verify_paths",
+        lambda: ssl.DefaultVerifyPaths(None, None, None, None, None, None),
+    )
 
     settings = finalize_application_settings({"ca_bundle_path": ca_bundle_path})
     protocol = AgentProtocol(settings)
-    expected = ca_bundle_path or certs.where()
-    assert protocol.client._connection_kwargs["ca_certs"] == expected
+
+    ssl_context = protocol.client._connection_kwargs["ssl_context"]
+    assert ssl_context is not None, "Shared SSLContext failed to generate."
+
+    loaded_cert_count = ssl_context.cert_store_stats()["x509"]
+    if ca_bundle_path == TESTING_CERTS:
+        # There is only 1 cert in the testing certs file.
+        assert loaded_cert_count == 1
+    else:
+        # The certifi bundle will always have more than 1 cert.
+        assert loaded_cert_count > 1
 
 
 def test_max_payload_size_limit():

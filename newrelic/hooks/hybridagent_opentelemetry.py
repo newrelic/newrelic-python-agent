@@ -449,8 +449,6 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
         audit_log_id = application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID
     except Exception:
         audit_log_id = None
-
-    audit_log_file = Path(settings.audit_log_file).open("a")
     
     bound_args = bind_args(wrapped, args, kwargs)
     url = bound_args.get("url")
@@ -459,7 +457,7 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
     request_byte_count = len(request_body) if request_body else 0
 
     if not url or not request_headers or not request_body:
-        _logger.warning("No URL, headers, and/or body found for request.  Report this issue to New Relic support.")
+        _logger.debug("No URL, headers, and/or body found for request.  Report this issue to New Relic support.")
 
     if request_headers:
         request_headers = {
@@ -467,56 +465,59 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
             for k, v in request_headers.items()
         }
 
-    print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
-    print(file=audit_log_file)
-
-    if audit_log_id:
-        print(f"ID: {audit_log_id!r}", file=audit_log_file)
-        print(file=audit_log_file)
-    
-    print(f"PID: {os.getpid()!r}", file=audit_log_file)
-    print(file=audit_log_file)
-    print(f"URL: {url!r}", file=audit_log_file)
-    print(file=audit_log_file)
-    print("HEADERS:", end=" ", file=audit_log_file)
-    pprint(dict(request_headers), stream=audit_log_file)
-    print(file=audit_log_file)
-    print(f"BYTE COUNT: {request_byte_count!r}", file=audit_log_file)
-    print(file=audit_log_file)
-    print(f"DATA: {base64_encode(request_body)}", file=audit_log_file)
-    print(file=audit_log_file)
-    print(78 * "=", file=audit_log_file)
-    print(file=audit_log_file)
-
     result = wrapped(*args, **kwargs)
-
     response_body = result.content()
     response_status_code = result.status_code
     response_headers = result.headers()
     response_byte_count = len(response_body) if response_body else 0
 
-    print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
-    print(file=audit_log_file)
-
-    if audit_log_id:
-        print(f"ID: {audit_log_id!r}", file=audit_log_file)
+    with Path(settings.audit_log_file).open("a") as audit_log_file:
+        # Request
+        print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
         print(file=audit_log_file)
 
-    print(f"PID: {os.getpid()!r}", file=audit_log_file)
-    print(file=audit_log_file)
-    print(f"STATUS: {response_status_code!r}", file=audit_log_file)
-    print(file=audit_log_file)
-    print("HEADERS:", end=" ", file=audit_log_file)
-    pprint(dict(response_headers), stream=audit_log_file)
-    print(file=audit_log_file)
-    print(f"BYTE COUNT: {response_byte_count!r}", file=audit_log_file)
-    print(file=audit_log_file)
-    print(f"RESULT: [{base64_encode(response_body)}]", file=audit_log_file)
-    print(file=audit_log_file)
-    print(78 * "=", file=audit_log_file)
-    print(file=audit_log_file)
+        if audit_log_id:
+            print(f"ID: {audit_log_id!r}", file=audit_log_file)
+            print(file=audit_log_file)
+        
+        print(f"PID: {os.getpid()!r}", file=audit_log_file)
+        print(file=audit_log_file)
+        print(f"URL: {url!r}", file=audit_log_file)
+        print(file=audit_log_file)
+        print("HEADERS:", end=" ", file=audit_log_file)
+        pprint(dict(request_headers), stream=audit_log_file)
+        print(file=audit_log_file)
+        print(f"BYTE COUNT: {request_byte_count!r}", file=audit_log_file)
+        print(file=audit_log_file)
+        print(f"DATA: {base64_encode(request_body)}", file=audit_log_file)
+        print(file=audit_log_file)
+        print(78 * "=", file=audit_log_file)
+        print(file=audit_log_file)
 
-    audit_log_file.flush()
+        # Response
+        print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
+        print(file=audit_log_file)
+
+        if audit_log_id:
+            print(f"ID: {audit_log_id!r}", file=audit_log_file)
+            print(file=audit_log_file)
+
+        print(f"PID: {os.getpid()!r}", file=audit_log_file)
+        print(file=audit_log_file)
+        print(f"STATUS: {response_status_code!r}", file=audit_log_file)
+        print(file=audit_log_file)
+        print("HEADERS:", end=" ", file=audit_log_file)
+        pprint(dict(response_headers), stream=audit_log_file)
+        print(file=audit_log_file)
+        print(f"BYTE COUNT: {response_byte_count!r}", file=audit_log_file)
+        print(file=audit_log_file)
+        print(f"RESULT: [{base64_encode(response_body)}]", file=audit_log_file)
+        print(file=audit_log_file)
+        print(78 * "=", file=audit_log_file)
+        print(file=audit_log_file)
+
+        audit_log_file.flush()
+
     return result
 
 

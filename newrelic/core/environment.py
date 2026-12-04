@@ -84,6 +84,13 @@ def environment_settings():
 
     env.append(("Python Max Unicode", sys.maxunicode))
 
+    try:
+        import ssl
+    except ImportError:
+        pass
+    else:
+        env.append(("OpenSSL version", ssl.OPENSSL_VERSION))
+
     # Extensions information.
 
     extensions = []

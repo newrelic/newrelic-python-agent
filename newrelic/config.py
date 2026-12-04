@@ -3384,6 +3384,8 @@ def _process_module_builtin_defaults():
         "instrument_postgresql_interface_proboscis_dbapi2",
     )
 
+    _process_module_definition("ssl", "newrelic.hooks.stdlib_ssl", "instrument_ssl")
+
     _process_module_definition("sqlite3", "newrelic.hooks.database_sqlite", "instrument_sqlite3")
     _process_module_definition("sqlite3.dbapi2", "newrelic.hooks.database_sqlite", "instrument_sqlite3_dbapi2")
 

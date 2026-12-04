@@ -51,6 +51,9 @@ class Session:
     def close_connection(self):
         self._protocol.close_connection()
 
+    def close_audit_log_file(self):
+        self._protocol.close_audit_log_file()
+
     def connect_span_stream(self, span_iterator, record_metric):
         if not self._rpc:
             host = self.configuration.infinite_tracing.trace_observer_host

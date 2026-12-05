@@ -12,14 +12,24 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Inventory of the TLS that client connections negotiate, enabled with tls_instrumentation.enabled.
+
+Records SSLConnectionDetails and SSLPeerCertificate custom events. Each distinct connection is
+recorded once per hour, up to 100 events of each type per hour. keyAlgorithm, keySize and
+signatureAlgorithm need the optional cryptography package. Without it only the leaf certificate
+details that the standard library exposes are recorded, and a connection that does not verify the
+peer (CERT_NONE) records no certificate events. The key exchange group is never recorded.
+"""
+
+import atexit
 import hashlib
+import importlib.util
 import logging
 import os
 import ssl
 import sys
 import threading
 import time
-from functools import cache
 
 from newrelic.api.application import application_instance
 from newrelic.api.transaction import record_custom_event
@@ -31,9 +41,9 @@ _logger = logging.getLogger(__name__)
 
 CONNECTION_EVENT = "SSLConnectionDetails"
 CERTIFICATE_EVENT = "SSLPeerCertificate"
-WINDOW_SECONDS = 5.0
-MAX_EVENTS_PER_WINDOW = 1000
-MAX_STRING_LENGTH = 4096
+DEDUP_SECONDS = 3600.0
+MAX_EVENTS_PER_HOUR = 100
+FLUSH_DELAY_SECONDS = 1.0
 
 _SIGNATURE_NAMES = {
     "1.2.840.113549.1.1.5": "sha1WithRSAEncryption",
@@ -81,7 +91,8 @@ _IANA_CIPHER_NAMES = {
     "DES-CBC3-SHA": "TLS_RSA_WITH_3DES_EDE_CBC_SHA",
 }
 
-_DN_SHORT_NAMES = {
+# Names that the cryptography RFC 4514 formatter emits. Anything else is written as a dotted OID.
+_DN_NAMES = {
     "commonName": "CN",
     "organizationName": "O",
     "organizationalUnitName": "OU",
@@ -89,12 +100,18 @@ _DN_SHORT_NAMES = {
     "stateOrProvinceName": "ST",
     "localityName": "L",
     "domainComponent": "DC",
-    "emailAddress": "emailAddress",
+    "streetAddress": "STREET",
+    "userId": "UID",
+    "serialNumber": "2.5.4.5",
+    "emailAddress": "1.2.840.113549.1.9.1",
 }
 
+_has_cryptography = False
 
-@cache
+
 def _cryptography_x509():
+    if not _has_cryptography:
+        return None
     try:
         from cryptography import x509
     except ImportError:
@@ -103,7 +120,7 @@ def _cryptography_x509():
 
 
 def _escape_dn(value):
-    value = "".join("\\" + c if c in ',+"\\<>;' else c for c in value)
+    value = "".join("\\" + c if c in ',+"\\<>;' else c for c in value).replace("\x00", "\\00")
     if value[:1] in ("#", " "):
         value = "\\" + value
     if value.endswith(" ") and not value.endswith("\\ "):
@@ -113,7 +130,7 @@ def _escape_dn(value):
 
 def _dn_text(rdns):
     return ",".join(
-        "+".join(f"{_DN_SHORT_NAMES.get(key, key)}={_escape_dn(value)}" for key, value in rdn) for rdn in reversed(rdns)
+        "+".join(f"{_DN_NAMES.get(key, key)}={_escape_dn(value)}" for key, value in rdn) for rdn in reversed(rdns)
     )
 
 
@@ -171,23 +188,48 @@ def _peer(sslobj):
     return host, None
 
 
-def _der_chain(sslobj):
-    if hasattr(sslobj, "get_unverified_chain"):
-        return list(sslobj.get_unverified_chain() or [])
-    der = sslobj.getpeercert(binary_form=True)
-    return [der] if der else []
+def _der_chain(sslobj, leaf):
+    getter = getattr(getattr(sslobj, "_sslobj", None), "get_unverified_chain", None)
+    if getter is not None:
+        try:
+            return [cert.public_bytes(ssl._ssl.ENCODING_DER) for cert in getter() or []]
+        except Exception:
+            pass
+    return [leaf] if leaf else []
+
+
+def _agent_hosts():
+    hosts = set()
+    settings = global_settings()
+    for value in (settings.host, settings.otlp_host, settings.infinite_tracing.trace_observer_host):
+        if value:
+            hosts.add(str(value).lower())
+
+    try:
+        application = application_instance(activate=False)
+        session = application._agent.application(application.name)._active_session
+        for protocol in (session._protocol, session._otlp_protocol):
+            host = getattr(getattr(protocol, "client", None), "_host", None)
+            if host:
+                hosts.add(str(host).lower())
+    except Exception:
+        pass
+    return hosts
 
 
 class _Inventory:
-    def __init__(self, window=WINDOW_SECONDS, cap=MAX_EVENTS_PER_WINDOW):
-        self.window = window
+    def __init__(self, cap=MAX_EVENTS_PER_HOUR, delay=FLUSH_DELAY_SECONDS):
         self.cap = cap
+        self.delay = delay
+        self.clock = time.monotonic
         self.reset()
 
     def reset(self):
         self._lock = threading.Lock()
         self._pending = []
-        self._seen = set()
+        self._seen = {}
+        self._counts = {}
+        self._hour_start = self.clock()
         self._thread = None
         self._logged = False
 
@@ -195,6 +237,27 @@ class _Inventory:
         if not self._logged:
             self._logged = True
             _logger.debug("%s", message, exc_info=sys.exc_info())
+
+    def _roll_hour(self, now):
+        if now - self._hour_start >= DEDUP_SECONDS:
+            self._hour_start = now
+            self._counts = {}
+            self._seen = {key: seen for key, seen in self._seen.items() if now - seen < DEDUP_SECONDS}
+
+    def _admit(self, event_type, key=None):
+        with self._lock:
+            now = self.clock()
+            self._roll_hour(now)
+            if key is not None:
+                seen = self._seen.get(key)
+                if seen is not None and now - seen < DEDUP_SECONDS:
+                    return False
+            if self._counts.get(event_type, 0) >= self.cap:
+                return False
+            self._counts[event_type] = self._counts.get(event_type, 0) + 1
+            if key is not None:
+                self._seen[key] = now
+            return True
 
     def observe(self, sslobj):
         settings = global_settings()
@@ -205,19 +268,17 @@ class _Inventory:
         host, port = _peer(sslobj)
         if cipher is None or (host is None and port is None):
             return
+        if host is not None and host.lower() in _agent_hosts():
+            return
 
         leaf = sslobj.getpeercert(binary_form=True)
         protocol = sslobj.version()
         key = (host, port, protocol, cipher[0], hashlib.sha256(leaf).digest() if leaf else None)
+        if not self._admit(CONNECTION_EVENT, key):
+            return
 
-        with self._lock:
-            if key in self._seen or len(self._pending) >= self.cap:
-                return
-            self._seen.add(key)
-
-        x509 = _cryptography_x509()
-        if x509 is not None:
-            chain, stdlib_leaf = _der_chain(sslobj), None
+        if _has_cryptography:
+            chain, stdlib_leaf = _der_chain(sslobj, leaf), None
         else:
             chain, stdlib_leaf = None, sslobj.getpeercert()
 
@@ -230,17 +291,16 @@ class _Inventory:
 
     def _run(self):
         while True:
-            time.sleep(self.window)
+            time.sleep(self.delay)
+            self.flush()
             with self._lock:
                 if not self._pending:
                     self._thread = None
                     return
-            self.flush()
 
     def flush(self):
         with self._lock:
             pending, self._pending = self._pending, []
-            self._seen = set()
         if not pending:
             return
 
@@ -266,7 +326,6 @@ class _Inventory:
 
         now_ms = int(time.time() * 1000)
         x509 = _cryptography_x509()
-        connections = certificates = 0
 
         for host, port, protocol, cipher, chain, stdlib_leaf in pending:
             peer = {}
@@ -276,7 +335,7 @@ class _Inventory:
                 peer["peerPort"] = port
 
             try:
-                if chain is not None:
+                if chain is not None and x509 is not None:
                     parsed = [_fields_from_der(x509, der) for der in chain]
                 else:
                     parsed = [_fields_from_stdlib_dict(stdlib_leaf)] if stdlib_leaf else []
@@ -287,20 +346,16 @@ class _Inventory:
             connection = {**peer, "protocolVersion": protocol, "cipherSuite": _IANA_CIPHER_NAMES.get(cipher, cipher)}
             if parsed:
                 connection["principalName"] = parsed[0]["principalName"]
-            if connections < self.cap:
-                connections += 1
-                self._record(CONNECTION_EVENT, {**connection, **local}, application)
+            self._record(CONNECTION_EVENT, {**connection, **local}, application)
 
             for sequence, fields in enumerate(parsed):
-                if certificates >= self.cap:
+                if not self._admit(CERTIFICATE_EVENT):
                     break
-                certificates += 1
                 event = {**peer, **fields, "sequence": sequence, **local}
                 event["expirationInMillis"] = fields["expiresEpochMillis"] - now_ms
                 self._record(CERTIFICATE_EVENT, event, application)
 
     def _record(self, event_type, attributes, application):
-        attributes = {k: v[:MAX_STRING_LENGTH] if isinstance(v, str) else v for k, v in attributes.items()}
         try:
             record_custom_event(event_type, attributes, application=application)
         except Exception:
@@ -309,6 +364,11 @@ class _Inventory:
 
 _inventory = None
 _fork_handler_registered = False
+
+
+def _flush_at_exit():
+    if _inventory is not None:
+        _inventory.flush()
 
 
 def _reset_after_fork():
@@ -327,13 +387,15 @@ def _wrap_do_handshake(wrapped, instance, args, kwargs):
 
 
 def instrument_ssl(module):
-    global _inventory, _fork_handler_registered
+    global _inventory, _fork_handler_registered, _has_cryptography
 
     if not global_settings().tls_instrumentation.enabled:
         return
 
     if _inventory is None:
         _inventory = _Inventory()
+        atexit.register(_flush_at_exit)
+    _has_cryptography = importlib.util.find_spec("cryptography") is not None
     if not _fork_handler_registered and hasattr(os, "register_at_fork"):
         os.register_at_fork(after_in_child=_reset_after_fork)
         _fork_handler_registered = True

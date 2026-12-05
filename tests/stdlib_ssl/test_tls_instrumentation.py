@@ -15,15 +15,19 @@
 import asyncio
 import http.client
 import os
+import socket
 import ssl
+import subprocess
 import sys
 import time
 import urllib.request
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import newrelic.config
+from newrelic.api.application import application_instance
 from newrelic.hooks import stdlib_ssl
 
 HOST = "127.0.0.1"
@@ -34,6 +38,14 @@ def fetch(port, cafile):
     context = ssl.create_default_context(cafile=cafile)
     with urllib.request.urlopen(f"https://{HOST}:{port}/", context=context, timeout=10) as response:
         return response.read()
+
+
+def fetch_as(port, cafile, server_hostname):
+    context = ssl.create_default_context(cafile=cafile)
+    context.check_hostname = False
+    with socket.create_connection((HOST, port), timeout=10) as sock:
+        with context.wrap_socket(sock, server_hostname=server_hostname):
+            pass
 
 
 def test_rsa_3072_leaf(instrumented, tls_server, pki):
@@ -91,7 +103,6 @@ def test_multi_rdn_subject_and_serial(instrumented, tls_server, pki):
     assert certificate["keySize"] == 256
 
 
-@pytest.mark.skipif(sys.version_info < (3, 13), reason="ssl get_unverified_chain requires Python 3.13")
 def test_chain_records_each_certificate(instrumented, tls_server, pki):
     fetch(tls_server(pki.chain), pki.chain.ca_cert)
 
@@ -99,15 +110,6 @@ def test_chain_records_each_certificate(instrumented, tls_server, pki):
     assert [event["sequence"] for event in certificates] == [0, 1]
     assert [event["principalName"] for event in certificates] == ["CN=localhost", "CN=Test CA"]
     assert certificates[0]["issuerName"] == "CN=Test CA"
-
-
-@pytest.mark.skipif(sys.version_info >= (3, 13), reason="Python 3.13 exposes the full chain")
-def test_chain_records_leaf_before_python_313(instrumented, tls_server, pki):
-    fetch(tls_server(pki.chain), pki.chain.ca_cert)
-
-    (certificate,) = instrumented.events("SSLPeerCertificate")
-    assert certificate["sequence"] == 0
-    assert certificate["principalName"] == "CN=localhost"
 
 
 def test_http_client(instrumented, tls_server, pki):
@@ -161,7 +163,10 @@ def test_asyncio_has_no_port(instrumented, tls_server, pki):
     assert "peerPort" not in certificate
 
 
-def test_repeat_connections_are_deduplicated_per_window(instrumented, tls_server, pki):
+def test_repeat_connections_are_deduplicated_for_an_hour(instrumented, tls_server, pki):
+    now = [1000.0]
+    instrumented.inventory.clock = lambda: now[0]
+    instrumented.inventory._hour_start = now[0]
     port = tls_server(pki.ec)
     for _ in range(3):
         fetch(port, pki.ec.cert)
@@ -169,11 +174,14 @@ def test_repeat_connections_are_deduplicated_per_window(instrumented, tls_server
     assert len(instrumented.events("SSLConnectionDetails")) == 1
     assert len(instrumented.events("SSLPeerCertificate")) == 1
 
-    for _ in range(2):
-        fetch(port, pki.ec.cert)
+    now[0] += 3000
+    fetch(port, pki.ec.cert)
+    assert len(instrumented.events("SSLConnectionDetails")) == 0
 
-    assert len(instrumented.events("SSLConnectionDetails")) == 2
-    assert len(instrumented.events("SSLPeerCertificate")) == 2
+    now[0] += 700
+    fetch(port, pki.ec.cert)
+    assert len(instrumented.events("SSLConnectionDetails")) == 1
+    assert len(instrumented.events("SSLPeerCertificate")) == 1
 
 
 def test_distinct_peers_are_not_deduplicated(instrumented, tls_server, pki):
@@ -185,7 +193,10 @@ def test_distinct_peers_are_not_deduplicated(instrumented, tls_server, pki):
     assert ports == {first, second}
 
 
-def test_event_cap_per_window(instrumented, tls_server, pki):
+def test_event_cap_per_hour(instrumented, tls_server, pki):
+    now = [1000.0]
+    instrumented.inventory.clock = lambda: now[0]
+    instrumented.inventory._hour_start = now[0]
     instrumented.inventory.cap = 2
     for _ in range(4):
         fetch(tls_server(pki.ec), pki.ec.cert)
@@ -193,31 +204,75 @@ def test_event_cap_per_window(instrumented, tls_server, pki):
     assert len(instrumented.events("SSLConnectionDetails")) == 2
     assert len(instrumented.events("SSLPeerCertificate")) == 2
 
+    now[0] += 3601
+    fetch(tls_server(pki.ec), pki.ec.cert)
+    assert len(instrumented.events("SSLConnectionDetails")) == 1
 
-def test_default_cap_is_1000():
-    assert stdlib_ssl.MAX_EVENTS_PER_WINDOW == 1000
-    assert stdlib_ssl.WINDOW_SECONDS == 5.0
+
+def test_default_limits():
+    assert stdlib_ssl.MAX_EVENTS_PER_HOUR == 100
+    assert stdlib_ssl.DEDUP_SECONDS == 3600.0
 
 
-def test_string_values_are_capped(instrumented, monkeypatch):
-    recorded = []
-    monkeypatch.setattr(stdlib_ssl, "record_custom_event", lambda *args, **kwargs: recorded.append(args))
-    long_host = "h" * 6000
-    instrumented.inventory.observe(
-        SimpleNamespace(
-            cipher=lambda: ("TLS_AES_256_GCM_SHA384", "TLSv1.3", 256),
-            version=lambda: "TLSv1.3",
-            server_hostname=long_host,
-            getpeername=lambda: (HOST, 443),
-            getpeercert=lambda binary_form=False: b"" if binary_form else {},
-            get_unverified_chain=lambda: [],
-        )
+def test_long_subject_survives_intact(instrumented, tls_server, pki):
+    fetch(tls_server(pki.long), pki.long.cert)
+
+    expected = pki.long.x509.subject.rfc4514_string()
+    assert 255 < len(expected) < 4095
+    (connection,) = instrumented.events("SSLConnectionDetails")
+    (certificate,) = instrumented.events("SSLPeerCertificate")
+    assert connection["principalName"] == expected
+    assert certificate["principalName"] == expected
+
+
+@pytest.mark.parametrize("excluded", ["setting", "redirect", "trace_observer"])
+def test_agent_traffic_is_excluded(instrumented, tls_server, pki, monkeypatch, excluded):
+    port = tls_server(pki.ec)
+    global_settings = instrumented.settings.global_settings
+    if excluded == "setting":
+        monkeypatch.setattr(global_settings, "host", "collector.example.test")
+    elif excluded == "redirect":
+        session = application_instance()._agent.application(application_instance().name)._active_session
+        monkeypatch.setattr(session._protocol.client, "_host", "collector.example.test")
+    else:
+        monkeypatch.setattr(global_settings.infinite_tracing, "_trace_observer_host", "collector.example.test")
+
+    fetch_as(port, pki.ec.cert, "collector.example.test")
+    assert instrumented.events("SSLConnectionDetails") == []
+
+    fetch_as(port, pki.ec.cert, "other.example.test")
+    (connection,) = instrumented.events("SSLConnectionDetails")
+    assert connection["peerHostName"] == "other.example.test"
+
+
+def test_real_path_from_environment(tmp_path):
+    script = (
+        "import ssl\n"
+        "import newrelic.agent\n"
+        "newrelic.agent.initialize()\n"
+        "import ssl\n"
+        "print(hasattr(ssl.SSLSocket.__dict__['do_handshake'], '__wrapped__'), "
+        "hasattr(ssl.SSLObject.__dict__['do_handshake'], '__wrapped__'))\n"
     )
-    instrumented.inventory.flush()
+    root = str(Path(__file__).resolve().parents[2])
 
-    (event_type, attributes) = recorded[0]
-    assert event_type == "SSLConnectionDetails"
-    assert len(attributes["peerHostName"]) == 4096
+    def run(value):
+        env = {**os.environ, "PYTHONPATH": root, "NEW_RELIC_LICENSE_KEY": "x" * 40, "NEW_RELIC_DEVELOPER_MODE": "true"}
+        env.pop("NEW_RELIC_TLS_INSTRUMENTATION_ENABLED", None)
+        if value is not None:
+            env["NEW_RELIC_TLS_INSTRUMENTATION_ENABLED"] = value
+        return subprocess.run(
+            [sys.executable, "-c", script],
+            env=env,
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        ).stdout.split()
+
+    assert run("true") == ["True", "True"]
+    assert run(None) == ["False", "False"]
 
 
 def test_disabled_installs_nothing(tls_settings, monkeypatch):
@@ -316,7 +371,7 @@ def test_unparseable_certificate_still_records_connection(instrumented, tls_serv
 
 
 def test_without_cryptography_records_stdlib_fields(instrumented, tls_server, pki, monkeypatch):
-    monkeypatch.setattr(stdlib_ssl, "_cryptography_x509", lambda: None)
+    monkeypatch.setattr(stdlib_ssl, "_has_cryptography", False)
     fetch(tls_server(pki.multi), pki.multi.cert)
 
     (connection,) = instrumented.events("SSLConnectionDetails")
@@ -331,6 +386,19 @@ def test_without_cryptography_records_stdlib_fields(instrumented, tls_server, pk
     assert "signatureAlgorithm" not in certificate
 
 
+def test_without_cryptography_and_unverified_peer_records_no_certificates(instrumented, tls_server, pki, monkeypatch):
+    monkeypatch.setattr(stdlib_ssl, "_has_cryptography", False)
+    port = tls_server(pki.ec)
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((HOST, port), timeout=10) as sock, context.wrap_socket(sock):
+        pass
+
+    assert len(instrumented.events("SSLConnectionDetails")) == 1
+    assert instrumented.events("SSLPeerCertificate") == []
+
+
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="requires fork")
 @pytest.mark.filterwarnings("ignore:This process:DeprecationWarning")
 def test_fork_resets_inventory(instrumented, tls_server, pki):
@@ -343,7 +411,7 @@ def test_fork_resets_inventory(instrumented, tls_server, pki):
         try:
             clean = (
                 instrumented.inventory._pending == []
-                and instrumented.inventory._seen == set()
+                and instrumented.inventory._seen == {}
                 and instrumented.inventory._thread is None
                 and instrumented.inventory._lock.acquire(blocking=False)
             )
@@ -359,7 +427,7 @@ def test_fork_resets_inventory(instrumented, tls_server, pki):
 
 
 def test_window_thread_flushes_and_exits(instrumented, tls_server, pki):
-    instrumented.inventory.window = 0.05
+    instrumented.inventory.delay = 0.05
     fetch(tls_server(pki.ec), pki.ec.cert)
     thread = instrumented.inventory._thread
     assert thread is not None
@@ -371,3 +439,30 @@ def test_window_thread_flushes_and_exits(instrumented, tls_server, pki):
 
     assert instrumented.inventory._thread is None
     assert instrumented.stats.custom_events.num_samples == 2
+
+
+def test_fallback_names_match_cryptography_names(instrumented, tls_server, pki, monkeypatch):
+    port = tls_server(pki.multi)
+    fetch(port, pki.multi.cert)
+    (with_cryptography,) = instrumented.events("SSLPeerCertificate")
+
+    monkeypatch.setattr(stdlib_ssl, "_has_cryptography", False)
+    instrumented.inventory.reset()
+    fetch(port, pki.multi.cert)
+    (without_cryptography,) = instrumented.events("SSLPeerCertificate")
+
+    assert without_cryptography["principalName"] == with_cryptography["principalName"]
+    assert without_cryptography["issuerName"] == with_cryptography["issuerName"]
+
+
+@pytest.mark.parametrize(
+    "rdns,expected",
+    [
+        ((((("emailAddress", "a@example.test"),), (("commonName", "x"),))), "CN=x,1.2.840.113549.1.9.1=a@example.test"),
+        ((((("commonName", "a"), ("organizationalUnitName", "b")),)), "CN=a+OU=b"),
+        ((((("commonName", "caf\u00e9"),),)), "CN=caf\u00e9"),
+        ((((("commonName", "a,b"),),)), "CN=a\\,b"),
+    ],
+)
+def test_fallback_dn_formatting(rdns, expected):
+    assert stdlib_ssl._dn_text(rdns) == expected

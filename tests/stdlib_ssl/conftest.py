@@ -132,6 +132,13 @@ def pki(tmp_path_factory):
     )
     multi_cert = _certificate(multi_name, multi_name, multi_key.public_key(), multi_key, hashes.SHA256(), serial=0x0ABC)
 
+    long_key = ec.generate_private_key(ec.SECP256R1())
+    long_name = x509.Name(
+        [x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, f"unit-{index:02d}-" + "x" * 50) for index in range(40)]
+        + [x509.NameAttribute(NameOID.COMMON_NAME, "localhost")]
+    )
+    long_cert = _certificate(long_name, long_name, long_key.public_key(), long_key, hashes.SHA256())
+
     ca_key = ec.generate_private_key(ec.SECP384R1())
     ca_name = _name("Test CA")
     ca_cert = _certificate(ca_name, ca_name, ca_key.public_key(), ca_key, hashes.SHA384(), ca=True)
@@ -145,6 +152,7 @@ def pki(tmp_path_factory):
         rsa=_pki_entry(directory, "rsa", [rsa_cert], rsa_key),
         ec=_pki_entry(directory, "ec", [ec_cert], ec_key),
         multi=_pki_entry(directory, "multi", [multi_cert], multi_key),
+        long=_pki_entry(directory, "long", [long_cert], long_key),
         chain=chain,
     )
 
@@ -200,11 +208,16 @@ def instrumented(tls_settings, monkeypatch):
 
     stdlib_ssl.instrument_ssl(ssl)
     inventory = stdlib_ssl._inventory
-    inventory.window = 3600.0
+    inventory.delay = 3600.0
+
+    collected = {}
 
     def events(event_type):
         inventory.flush()
-        return [dict(attributes) for intrinsics, attributes in stats.custom_events if intrinsics["type"] == event_type]
+        for intrinsics, attributes in stats.custom_events:
+            collected.setdefault(intrinsics["type"], []).append(dict(attributes))
+        stats.reset_stats(stats.settings)
+        return collected.pop(event_type, [])
 
     yield SimpleNamespace(inventory=inventory, events=events, stats=stats, settings=tls_settings)
 

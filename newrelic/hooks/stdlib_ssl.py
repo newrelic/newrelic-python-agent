@@ -21,7 +21,6 @@ details that the standard library exposes are recorded, and a connection that do
 peer (CERT_NONE) records no certificate events. The key exchange group is never recorded.
 """
 
-import atexit
 import hashlib
 import importlib.util
 import logging
@@ -30,6 +29,7 @@ import ssl
 import sys
 import threading
 import time
+from functools import cache
 
 from newrelic.api.application import application_instance
 from newrelic.api.transaction import record_custom_event
@@ -91,20 +91,46 @@ _IANA_CIPHER_NAMES = {
     "DES-CBC3-SHA": "TLS_RSA_WITH_3DES_EDE_CBC_SHA",
 }
 
-# Names that the cryptography RFC 4514 formatter emits. Anything else is written as a dotted OID.
+_JURISDICTION_C = "1.3.6.1.4.1.311.60.2.1.3"
+_JURISDICTION_ST = "1.3.6.1.4.1.311.60.2.1.2"
+_JURISDICTION_L = "1.3.6.1.4.1.311.60.2.1.1"
+
 _DN_NAMES = {
     "commonName": "CN",
+    "localityName": "L",
+    "stateOrProvinceName": "ST",
     "organizationName": "O",
     "organizationalUnitName": "OU",
     "countryName": "C",
-    "stateOrProvinceName": "ST",
-    "localityName": "L",
-    "domainComponent": "DC",
     "streetAddress": "STREET",
+    "domainComponent": "DC",
     "userId": "UID",
-    "serialNumber": "2.5.4.5",
-    "emailAddress": "1.2.840.113549.1.9.1",
+    "emailAddress": "emailAddress",
+    "serialNumber": "serialNumber",
+    "jurisdictionCountryName": "jurisdictionC",
+    "jurisdictionStateOrProvinceName": "jurisdictionST",
+    "jurisdictionLocalityName": "jurisdictionL",
+    "businessCategory": "businessCategory",
+    "postalCode": "postalCode",
+    _JURISDICTION_C: "jurisdictionC",
+    _JURISDICTION_ST: "jurisdictionST",
+    _JURISDICTION_L: "jurisdictionL",
 }
+
+
+@cache
+def _dn_overrides(x509):
+    oid = x509.ObjectIdentifier
+    return {
+        oid("1.2.840.113549.1.9.1"): "emailAddress",
+        oid("2.5.4.5"): "serialNumber",
+        oid(_JURISDICTION_C): "jurisdictionC",
+        oid(_JURISDICTION_ST): "jurisdictionST",
+        oid(_JURISDICTION_L): "jurisdictionL",
+        oid("2.5.4.15"): "businessCategory",
+        oid("2.5.4.17"): "postalCode",
+    }
+
 
 _has_cryptography = False
 
@@ -161,10 +187,11 @@ def _key_info(key):
 
 def _fields_from_der(x509, der):
     cert = x509.load_der_x509_certificate(der)
+    overrides = _dn_overrides(x509)
     signature_oid = cert.signature_algorithm_oid.dotted_string
     fields = {
-        "principalName": cert.subject.rfc4514_string(),
-        "issuerName": cert.issuer.rfc4514_string(),
+        "principalName": cert.subject.rfc4514_string(attr_name_overrides=overrides),
+        "issuerName": cert.issuer.rfc4514_string(attr_name_overrides=overrides),
         "serialNumber": format(cert.serial_number, "x"),
         "expiresEpochMillis": int(cert.not_valid_after_utc.timestamp() * 1000),
         "signatureAlgorithm": _SIGNATURE_NAMES.get(signature_oid, signature_oid),
@@ -198,7 +225,7 @@ def _der_chain(sslobj, leaf):
     return [leaf] if leaf else []
 
 
-def _agent_hosts():
+def _compute_agent_hosts():
     hosts = set()
     settings = global_settings()
     for value in (settings.host, settings.otlp_host, settings.infinite_tracing.trace_observer_host):
@@ -214,6 +241,20 @@ def _agent_hosts():
                 hosts.add(str(host).lower())
     except Exception:
         pass
+    return hosts
+
+
+_AGENT_HOSTS_TTL = 60.0
+_agent_hosts_cache = (0.0, frozenset())
+
+
+def _agent_hosts():
+    global _agent_hosts_cache
+    expires, hosts = _agent_hosts_cache
+    now = time.monotonic()
+    if now >= expires:
+        hosts = frozenset(_compute_agent_hosts())
+        _agent_hosts_cache = (now + _AGENT_HOSTS_TTL, hosts)
     return hosts
 
 
@@ -259,9 +300,17 @@ class _Inventory:
                 self._seen[key] = now
             return True
 
+    def _exhausted(self):
+        with self._lock:
+            self._roll_hour(self.clock())
+            return all(self._counts.get(kind, 0) >= self.cap for kind in (CONNECTION_EVENT, CERTIFICATE_EVENT))
+
     def observe(self, sslobj):
         settings = global_settings()
         if settings.high_security or not settings.collect_custom_events or not settings.custom_insights_events.enabled:
+            return
+
+        if self._exhausted():
             return
 
         cipher = sslobj.cipher()
@@ -364,11 +413,16 @@ class _Inventory:
 
 _inventory = None
 _fork_handler_registered = False
+_shutdown_wrapped = False
 
 
-def _flush_at_exit():
-    if _inventory is not None:
-        _inventory.flush()
+def _flush_before_shutdown(wrapped, instance, args, kwargs):
+    try:
+        if _inventory is not None:
+            _inventory.flush()
+    except Exception:
+        _inventory._debug_once("TLS instrumentation could not flush before shutdown.")
+    return wrapped(*args, **kwargs)
 
 
 def _reset_after_fork():
@@ -387,14 +441,13 @@ def _wrap_do_handshake(wrapped, instance, args, kwargs):
 
 
 def instrument_ssl(module):
-    global _inventory, _fork_handler_registered, _has_cryptography
+    global _inventory, _fork_handler_registered, _has_cryptography, _shutdown_wrapped
 
     if not global_settings().tls_instrumentation.enabled:
         return
 
     if _inventory is None:
         _inventory = _Inventory()
-        atexit.register(_flush_at_exit)
     _has_cryptography = importlib.util.find_spec("cryptography") is not None
     if not _fork_handler_registered and hasattr(os, "register_at_fork"):
         os.register_at_fork(after_in_child=_reset_after_fork)
@@ -402,3 +455,7 @@ def instrument_ssl(module):
 
     wrap_function_wrapper(module, "SSLSocket.do_handshake", _wrap_do_handshake)
     wrap_function_wrapper(module, "SSLObject.do_handshake", _wrap_do_handshake)
+
+    if not _shutdown_wrapped:
+        _shutdown_wrapped = True
+        wrap_function_wrapper("newrelic.core.agent", "Agent.shutdown_agent", _flush_before_shutdown)

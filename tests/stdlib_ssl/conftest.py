@@ -202,6 +202,7 @@ def tls_settings(collector_agent_registration, monkeypatch):
 def instrumented(tls_settings, monkeypatch):
     originals = {cls: cls.do_handshake for cls in (ssl.SSLSocket, ssl.SSLObject)}
     monkeypatch.setattr(stdlib_ssl, "_inventory", None)
+    monkeypatch.setattr(stdlib_ssl, "_agent_hosts_cache", (0.0, frozenset()))
 
     stats = core_application_stats_engine(None)
     stats.reset_stats(stats.settings)

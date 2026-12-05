@@ -25,6 +25,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from cryptography import x509
 
 import newrelic.config
 from newrelic.api.application import application_instance
@@ -237,6 +238,7 @@ def test_agent_traffic_is_excluded(instrumented, tls_server, pki, monkeypatch, e
     else:
         monkeypatch.setattr(global_settings.infinite_tracing, "_trace_observer_host", "collector.example.test")
 
+    monkeypatch.setattr(stdlib_ssl, "_agent_hosts_cache", (0.0, frozenset()))
     fetch_as(port, pki.ec.cert, "collector.example.test")
     assert instrumented.events("SSLConnectionDetails") == []
 
@@ -458,7 +460,7 @@ def test_fallback_names_match_cryptography_names(instrumented, tls_server, pki, 
 @pytest.mark.parametrize(
     "rdns,expected",
     [
-        ((((("emailAddress", "a@example.test"),), (("commonName", "x"),))), "CN=x,1.2.840.113549.1.9.1=a@example.test"),
+        ((((("emailAddress", "a@example.test"),), (("commonName", "x"),))), "CN=x,emailAddress=a@example.test"),
         ((((("commonName", "a"), ("organizationalUnitName", "b")),)), "CN=a+OU=b"),
         ((((("commonName", "caf\u00e9"),),)), "CN=caf\u00e9"),
         ((((("commonName", "a,b"),),)), "CN=a\\,b"),
@@ -466,3 +468,90 @@ def test_fallback_names_match_cryptography_names(instrumented, tls_server, pki, 
 )
 def test_fallback_dn_formatting(rdns, expected):
     assert stdlib_ssl._dn_text(rdns) == expected
+
+
+GOLDEN_CERT = Path(__file__).parent / "golden-dn-cert.pem"
+GOLDEN_NAME = "OU=Dept+CN=localhost,O=Caf\u00e9,emailAddress=a@x.test,C=US"
+
+
+def test_golden_name_with_cryptography():
+    der = ssl.PEM_cert_to_DER_cert(GOLDEN_CERT.read_text())
+    assert stdlib_ssl._fields_from_der(x509, der)["principalName"] == GOLDEN_NAME
+
+
+def test_golden_name_with_fallback():
+    info = ssl._ssl._test_decode_cert(str(GOLDEN_CERT))
+    assert stdlib_ssl._dn_text(info["subject"]) == GOLDEN_NAME
+
+
+def test_golden_name_through_agent_hooks(instrumented, monkeypatch):
+    der = ssl.PEM_cert_to_DER_cert(GOLDEN_CERT.read_text())
+    recorded = []
+    monkeypatch.setattr(stdlib_ssl, "record_custom_event", lambda *args, **kwargs: recorded.append(args))
+    instrumented.inventory._pending.append((HOST, 443, "TLSv1.3", "TLS_AES_256_GCM_SHA384", [der], None))
+    instrumented.inventory.flush()
+
+    assert {attributes["principalName"] for _, attributes in recorded} == {GOLDEN_NAME}
+
+
+def test_lowered_max_attribute_value_is_respected(instrumented, monkeypatch):
+    from newrelic.core.custom_event import create_custom_event
+
+    settings = instrumented.settings.app_settings
+    value = "x" * 1000
+    monkeypatch.setattr(settings.custom_insights_events, "max_attribute_value", 100)
+    assert (
+        len(
+            create_custom_event("SSLConnectionDetails", {"principalName": value}, settings=settings)[1]["principalName"]
+        )
+        == 100
+    )
+    monkeypatch.setattr(settings.custom_insights_events, "max_attribute_value", 255)
+    assert (
+        len(
+            create_custom_event("SSLConnectionDetails", {"principalName": value}, settings=settings)[1]["principalName"]
+        )
+        == 1000
+    )
+    assert (
+        len(create_custom_event("OtherEvent", {"principalName": value}, settings=settings)[1]["principalName"]) == 255
+    )
+
+
+def test_pending_events_flush_before_agent_shutdown(instrumented, tls_server, pki):
+    from newrelic.core.agent import Agent
+
+    assert hasattr(Agent.__dict__["shutdown_agent"], "__wrapped__")
+    fetch(tls_server(pki.ec), pki.ec.cert)
+    assert instrumented.stats.custom_events.num_samples == 0
+
+    order = []
+
+    def fake_shutdown():
+        order.append(instrumented.stats.custom_events.num_samples)
+
+    stdlib_ssl._flush_before_shutdown(fake_shutdown, None, (), {})
+    assert order == [2]
+
+
+def test_nothing_is_parsed_once_both_caps_are_reached(instrumented, tls_server, pki, monkeypatch):
+    instrumented.inventory.cap = 1
+    fetch(tls_server(pki.ec), pki.ec.cert)
+    instrumented.events("SSLConnectionDetails")
+
+    def explode(*args, **kwargs):
+        raise AssertionError("parsed after caps were reached")
+
+    monkeypatch.setattr(stdlib_ssl, "_peer", explode)
+    instrumented.inventory.observe(SimpleNamespace())
+    assert instrumented.inventory._exhausted()
+
+
+def test_agent_hosts_are_cached(instrumented, monkeypatch):
+    calls = []
+    monkeypatch.setattr(stdlib_ssl, "_compute_agent_hosts", lambda: calls.append(1) or {"a.test"})
+    monkeypatch.setattr(stdlib_ssl, "_agent_hosts_cache", (0.0, frozenset()))
+
+    assert stdlib_ssl._agent_hosts() == {"a.test"}
+    assert stdlib_ssl._agent_hosts() == {"a.test"}
+    assert calls == [1]

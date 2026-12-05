@@ -32,6 +32,7 @@ _logger = logging.getLogger(__name__)
 
 EVENT_TYPE_VALID_CHARS_REGEX = re.compile(r"^[a-zA-Z0-9:_ ]+$")
 NO_LIMIT_LLM_EVENT_TYPE = {"LlmChatCompletionMessage": "content", "LlmEmbedding": "input"}
+EVENT_TYPE_MAX_ATTRIBUTE_LENGTH = {"SSLConnectionDetails": 4095, "SSLPeerCertificate": 4095}
 
 
 class NameInvalidCharactersException(Exception):
@@ -163,11 +164,12 @@ def create_custom_event(event_type, params, settings=None, is_ml_event=False):
                 max_length = MAX_ML_ATTRIBUTE_LENGTH
                 max_num_attrs = MAX_NUM_ML_USER_ATTRIBUTES
             else:
-                max_length = (
-                    settings.custom_insights_events.max_attribute_value
-                    if not (NO_LIMIT_LLM_EVENT_TYPE.get(name) == k)
-                    else None
-                )
+                if NO_LIMIT_LLM_EVENT_TYPE.get(name) == k:
+                    max_length = None
+                else:
+                    max_length = EVENT_TYPE_MAX_ATTRIBUTE_LENGTH.get(
+                        name, settings.custom_insights_events.max_attribute_value
+                    )
                 max_num_attrs = MAX_NUM_USER_ATTRIBUTES
             key, value = process_user_attribute(k, v, max_length=max_length)
             if key:

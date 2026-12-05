@@ -17,6 +17,7 @@ import time
 
 from newrelic.core.attribute import (
     MAX_64_BIT_INT,
+    MAX_ATTRIBUTE_LENGTH,
     MAX_ML_ATTRIBUTE_LENGTH,
     MAX_NUM_ML_USER_ATTRIBUTES,
     MAX_NUM_USER_ATTRIBUTES,
@@ -167,9 +168,9 @@ def create_custom_event(event_type, params, settings=None, is_ml_event=False):
                 if NO_LIMIT_LLM_EVENT_TYPE.get(name) == k:
                     max_length = None
                 else:
-                    max_length = EVENT_TYPE_MAX_ATTRIBUTE_LENGTH.get(
-                        name, settings.custom_insights_events.max_attribute_value
-                    )
+                    max_length = settings.custom_insights_events.max_attribute_value
+                    if max_length >= MAX_ATTRIBUTE_LENGTH:
+                        max_length = EVENT_TYPE_MAX_ATTRIBUTE_LENGTH.get(name, max_length)
                 max_num_attrs = MAX_NUM_USER_ATTRIBUTES
             key, value = process_user_attribute(k, v, max_length=max_length)
             if key:

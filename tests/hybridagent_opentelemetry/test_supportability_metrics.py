@@ -13,6 +13,9 @@
 # limitations under the License.
 
 import pytest
+import requests
+from opentelemetry.exporter.http.transport._requests import RequestsHTTPTransport
+from opentelemetry.exporter.otlp.common.http import _OTLPHTTPClient
 from testing_support.validators.validate_metric_payload import validate_metric_payload
 
 from newrelic.core.agent import agent_instance
@@ -45,9 +48,7 @@ def test_create_counter(meter_provider, application):
     application.harvest()
 
 
-@validate_metric_payload(
-    metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_up_down_counter", 1)]
-)
+@validate_metric_payload(metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_up_down_counter", 1)])
 def test_create_up_down_counter(meter_provider, application):
     meter = meter_provider.get_meter("test_meter")
     meter.create_up_down_counter("test_create_up_down_counter")
@@ -97,5 +98,84 @@ def test_create_observable_up_down_counter(meter_provider, application):
 def test_create_observable_gauge(meter_provider, application):
     meter = meter_provider.get_meter("test_meter")
     meter.create_observable_gauge("test_create_observable_gauge")
+
+    application.harvest()
+
+
+class FakeResponse:
+    def __init__(self, status_code, reason=""):
+        self.status_code = status_code
+        self.reason = reason
+
+
+class FakeSession:
+    """Stand-in for requests.Session that replays queued outcomes, raising any exceptions."""
+
+    def __init__(self, outcomes):
+        self._outcomes = list(outcomes)
+
+    def request(self, **kwargs):
+        outcome = self._outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def otlp_client():
+    def _make(*outcomes):
+        transport = RequestsHTTPTransport(session=FakeSession(outcomes))
+        return _OTLPHTTPClient(transport, "http://localhost:4318/v1/metrics", "metrics")
+
+    return _make
+
+
+@validate_metric_payload(metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/export/success", 1)])
+def test_export_success(otlp_client, application):
+    result = otlp_client(FakeResponse(200, "OK")).export(b"payload")
+    assert result.success
+
+    application.harvest()
+
+
+@validate_metric_payload(metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/export/failure", 1)])
+def test_export_failure(otlp_client, application):
+    # A 400 is not retryable, so the export fails on the first attempt.
+    result = otlp_client(FakeResponse(400, "Bad Request")).export(b"payload")
+    assert not result.success
+
+    application.harvest()
+
+
+# A connection error is retried immediately by the OTLP client (no backoff), so
+# the second request on the same transport is recorded as a retry.
+@validate_metric_payload(
+    metrics=[
+        ("Supportability/Metrics/Python/OpenTelemetryBridge/export/retry", 1),
+        ("Supportability/Metrics/Python/OpenTelemetryBridge/export/success", 1),
+    ]
+)
+def test_export_retry(otlp_client, application):
+    result = otlp_client(requests.exceptions.ConnectionError(), FakeResponse(200, "OK")).export(b"payload")
+    assert result.success
+
+    application.harvest()
+
+
+# After a successful retry the transport's retry tag is cleared, so a later
+# export on the same client does not record another retry.
+@validate_metric_payload(
+    metrics=[
+        ("Supportability/Metrics/Python/OpenTelemetryBridge/export/retry", 1),
+        ("Supportability/Metrics/Python/OpenTelemetryBridge/export/success", 2),
+    ]
+)
+def test_export_retry_tag_cleared(otlp_client, application):
+    client = otlp_client(requests.exceptions.ConnectionError(), FakeResponse(200, "OK"), FakeResponse(200, "OK"))
+    assert client.export(b"payload").success
+    assert client.export(b"payload").success
 
     application.harvest()

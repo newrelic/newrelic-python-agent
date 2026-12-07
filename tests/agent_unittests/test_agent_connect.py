@@ -68,19 +68,34 @@ def test_logging_connect_supportability_metrics(feature_setting, subfeature_sett
 
 
 @pytest.mark.parametrize(
-    "opentelemetry_enabled,metrics_enabled,expected",
-    [(True, True, "enabled"), (True, False, "disabled"), (False, True, "disabled"), (False, False, "disabled")],
+    "opentelemetry_enabled,metrics_enabled,traces_enabled,expected_metrics,expected_traces",
+    [
+        (True, True, True, "enabled", "enabled"),
+        (True, True, False, "enabled", "disabled"),
+        (True, False, True, "disabled", "enabled"),
+        (True, False, False, "disabled", "disabled"),
+        (False, True, True, "disabled", "disabled"),
+        (False, True, False, "disabled", "disabled"),
+        (False, False, True, "disabled", "disabled"),
+        (False, False, False, "disabled", "disabled"),
+    ],
 )
-def test_opentelemetry_metrics_connect_supportability_metric(opentelemetry_enabled, metrics_enabled, expected):
+def test_opentelemetry_traces_and_metrics_connect_supportability_metric(opentelemetry_enabled, metrics_enabled, traces_enabled, expected_metrics, expected_traces):
     @override_generic_settings(
         SETTINGS,
         {
             "developer_mode": True,
             "opentelemetry.enabled": opentelemetry_enabled,
+            "opentelemetry.traces.enabled": traces_enabled,
             "opentelemetry.metrics.enabled": metrics_enabled,
         },
     )
-    @validate_internal_metrics([(f"Supportability/Metrics/Python/OpenTelemetryBridge/{expected}", 1)])
+    @validate_internal_metrics(
+        [
+            (f"Supportability/Tracing/Python/OpenTelemetryBridge/{expected_traces}", 1),
+            (f"Supportability/Metrics/Python/OpenTelemetryBridge/{expected_metrics}", 1),
+        ]
+    )
     def test():
         app = Application("Python Agent Test (agent_unittests-connect)")
         app.connect_to_data_collector(None)

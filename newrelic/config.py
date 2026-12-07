@@ -4601,6 +4601,18 @@ def _process_module_builtin_defaults():
     )
 
     _process_module_definition(
+        "opentelemetry.exporter.otlp.common.http", "newrelic.hooks.hybridagent_opentelemetry", "instrument_OTLPHTTPClient"
+    )
+
+    _process_module_definition(
+        "opentelemetry.exporter.http.transport._requests", "newrelic.hooks.hybridagent_opentelemetry", "instrument_HTTPTransport"
+    )
+
+    _process_module_definition(
+        "opentelemetry.exporter.http.transport._urllib3", "newrelic.hooks.hybridagent_opentelemetry", "instrument_HTTPTransport"
+    )
+
+    _process_module_definition(
         "opentelemetry.util.http", "newrelic.hooks.hybridagent_opentelemetry", "instrument_util_http"
     )
 

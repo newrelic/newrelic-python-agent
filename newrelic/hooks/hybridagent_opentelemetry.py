@@ -435,6 +435,35 @@ def wrap_get_meter_provider(wrapped, instance, args, kwargs):
     return meter_provider
 
 
+def wrap_OTLPHTTPClient_export(wrapped, instance, args, kwargs):
+    result = wrapped(*args, **kwargs)
+
+    if result and result.success:
+        _record_metrics_supportability_metric(f"export/success")
+    elif result and not result.success:
+        _record_metrics_supportability_metric(f"export/failure")
+
+    return result
+
+
+def wrap_RequestsHTTPTransport_request(wrapped, instance, args, kwargs):
+    # Check to see if the instance of this transport has been "tagged"
+    # with "_nr_export"--if so, this means that this is a retry.
+    
+    if hasattr(instance, "_nr_export"):
+        _record_metrics_supportability_metric(f"export/retry")
+    
+    result = wrapped(*args, **kwargs)
+    if not result.error:
+        if hasattr(instance, "_nr_export"):
+            # This is a successful export; the tag can be removed.
+            del instance._nr_export
+    else:
+        instance._nr_export = True
+
+    return result
+
+
 _meter_create_methods = (
     "create_counter",
     "create_up_down_counter",
@@ -463,3 +492,13 @@ def instrument_meter_api(module):
 
     if hasattr(module, "get_meter_provider"):
         wrap_function_wrapper(module, "get_meter_provider", wrap_get_meter_provider)
+
+
+def instrument_OTLPHTTPClient(module):
+    if hasattr(module, "_OTLPHTTPClient"):
+        wrap_function_wrapper(module, "_OTLPHTTPClient.export", wrap_OTLPHTTPClient_export)
+
+
+def instrument_HTTPTransport(module):
+    if hasattr(module, "RequestsHTTPTransport"):
+        wrap_function_wrapper(module, "RequestsHTTPTransport.request", wrap_RequestsHTTPTransport_request)

@@ -15,10 +15,13 @@
 import asyncio
 import http.client
 import os
+import select
+import signal
 import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -422,8 +425,11 @@ def test_forked_child_drops_inherited_state(instrumented, tls_server, pki):
             os._exit(0)
 
     os.close(write_fd)
-    result = os.read(read_fd, 1)
+    ready, _, _ = select.select([read_fd], [], [], 15)
+    result = os.read(read_fd, 1) if ready else b"timeout"
     os.close(read_fd)
+    if not ready:
+        os.kill(pid, signal.SIGKILL)
     os.waitpid(pid, 0)
     assert result == b"1"
 
@@ -438,8 +444,11 @@ def test_pid_change_resets_state_with_a_fresh_lock(instrumented, tls_server, pki
     inherited_lock.acquire()
     inventory._pid += 1
 
-    # An inherited lock that was held across the fork would deadlock here.
-    fetch(port, pki.ec.cert)
+    # An inherited lock that was held across the fork would deadlock here, so don't wait on it forever.
+    fetcher = threading.Thread(target=fetch, args=(port, pki.ec.cert), daemon=True)
+    fetcher.start()
+    fetcher.join(15)
+    assert not fetcher.is_alive(), "the handshake blocked on the inherited lock"
 
     assert inventory._lock is not inherited_lock
     assert inventory._pid == os.getpid()

@@ -16,6 +16,7 @@ import logging
 import os
 import sys
 import time
+import weakref
 import zlib
 from pathlib import Path
 from pprint import pprint
@@ -42,6 +43,9 @@ except ImportError:
     def get_default_verify_paths():
         return _DEFAULT_CERT_PATH
 
+
+# Contexts built for the agent's own connections, so the TLS inventory can skip them by identity.
+AGENT_SSL_CONTEXTS = weakref.WeakSet()
 
 HEADER_AUDIT_LOGGING_DENYLIST = frozenset(("x-api-key", "api-key"))
 
@@ -298,6 +302,7 @@ class HttpClient(BaseClient):
     def _build_ssl_context(ca_bundle_path=None, disable_certificate_validation=False):
         """Build the SSL context shared by all connections, or None if a user bundle can't be preloaded."""
         context = urllib3.util.create_urllib3_context()
+        AGENT_SSL_CONTEXTS.add(context)
         if disable_certificate_validation:
             # Required before setting cert_reqs="NONE" on the connection.
             context.check_hostname = False

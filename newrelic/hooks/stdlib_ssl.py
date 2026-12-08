@@ -33,6 +33,7 @@ from functools import cache
 
 from newrelic.api.application import application_instance
 from newrelic.api.transaction import record_custom_event
+from newrelic.common.agent_http import AGENT_SSL_CONTEXTS
 from newrelic.common.object_wrapper import wrap_function_wrapper
 from newrelic.common.system_info import gethostname
 from newrelic.core.config import global_settings
@@ -226,6 +227,7 @@ def _der_chain(sslobj, leaf):
 
 
 def _compute_agent_hosts():
+    # Fallback for connections that don't use a context the agent built, such as an HTTPS proxy.
     hosts = set()
     settings = global_settings()
     for value in (settings.host, settings.otlp_host, settings.infinite_tracing.trace_observer_host):
@@ -311,6 +313,9 @@ class _Inventory:
             return
 
         if self._exhausted():
+            return
+
+        if getattr(sslobj, "context", None) in AGENT_SSL_CONTEXTS:
             return
 
         cipher = sslobj.cipher()

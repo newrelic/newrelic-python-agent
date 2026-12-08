@@ -555,3 +555,22 @@ def test_agent_hosts_are_cached(instrumented, monkeypatch):
     assert stdlib_ssl._agent_hosts() == {"a.test"}
     assert stdlib_ssl._agent_hosts() == {"a.test"}
     assert calls == [1]
+
+
+def test_agent_http_client_is_excluded_by_context_before_a_session_exists(instrumented, tls_server, pki, monkeypatch):
+    from newrelic.common.agent_http import HttpClient
+
+    monkeypatch.setattr(stdlib_ssl, "_compute_agent_hosts", lambda: set())
+    monkeypatch.setattr(stdlib_ssl, "_agent_hosts_cache", (0.0, frozenset()))
+    port = tls_server(pki.ec)
+
+    client = HttpClient(HOST, port=port, ca_bundle_path=pki.ec.cert)
+    status, _ = client.send_request(method="GET", path="/")
+    client.close_connection()
+
+    assert status == 200
+    assert instrumented.events("SSLConnectionDetails") == []
+    assert instrumented.events("SSLPeerCertificate") == []
+
+    fetch(port, pki.ec.cert)
+    assert len(instrumented.events("SSLConnectionDetails")) == 1

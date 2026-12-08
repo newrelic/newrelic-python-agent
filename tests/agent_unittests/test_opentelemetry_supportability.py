@@ -29,3 +29,15 @@ def test_opentelemetry_supportability_data_source():
 
     # Each harvest takes the counts, so the same calls aren't reported twice.
     assert list(data_source()) == []
+
+
+def test_opentelemetry_supportability_data_source_values():
+    data_source = opentelemetry_supportability_data_source(settings=())["factory"](environ=())
+
+    record_opentelemetry_supportability_metric("Supportability/Test/bytes", 3)
+    record_opentelemetry_supportability_metric("Supportability/Test/bytes", 5)
+
+    assert list(data_source()) == [
+        ("Supportability/Test/bytes", {"count": 2, "total": 8, "min": 3, "max": 5, "sum_of_squares": 34})
+    ]
+    assert list(data_source()) == []

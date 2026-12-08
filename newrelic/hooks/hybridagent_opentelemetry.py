@@ -378,12 +378,12 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
     return result
 
 
-def _record_metrics_supportability_metric(name):
-    application = application_instance(activate=False)
+def _record_metrics_supportability_metric(name, value=None, prefix="Supportability/Metrics/Python/OpenTelemetryBridge"):
+    application = application_instance()
     settings = application.settings or global_settings()
 
     if settings and settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled:
-        record_opentelemetry_supportability_metric(f"Supportability/Metrics/Python/OpenTelemetryBridge/{name}")
+        record_opentelemetry_supportability_metric(f"{prefix}/{name}", value)
 
 
 def wrap_get_meter(wrapped, instance, args, kwargs):
@@ -445,6 +445,26 @@ def wrap_get_meter_provider(wrapped, instance, args, kwargs):
 
 
 def wrap_OTLPHTTPClient_export(wrapped, instance, args, kwargs):
+    application = application_instance()
+    settings = application.settings or global_settings()
+
+    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+        return wrapped(*args, **kwargs)
+
+    # Bytes sent to the endpoint: the uncompressed serialized payload. The
+    # transport only sees the compressed body, so tag it with the size to
+    # allow retries (which happen inside this call) to be counted too.
+    bound_args = bind_args(wrapped, args, kwargs)
+    payload = bound_args.get("data")
+    payload_byte_count = len(payload) if isinstance(payload, (bytes, bytearray)) else 0
+    if payload_byte_count:
+        _record_metrics_supportability_metric(
+            "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP/Metrics"
+        )
+        transport = getattr(instance, "_transport", None)
+        if transport is not None:
+            transport._nr_payload_bytes = payload_byte_count
+
     result = wrapped(*args, **kwargs)
 
     if result and result.success:
@@ -456,13 +476,53 @@ def wrap_OTLPHTTPClient_export(wrapped, instance, args, kwargs):
 
 
 def wrap_RequestsHTTPTransport_request(wrapped, instance, args, kwargs):
+    application = application_instance()
+    settings = application.settings or global_settings()
+
+    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+        return wrapped(*args, **kwargs)
+
     # Check to see if the instance of this transport has been "tagged"
     # with "_nr_export"--if so, this means that this is a retry.
-    
     if hasattr(instance, "_nr_export"):
-        _record_metrics_supportability_metric(f"export/retry")
-    
+        _record_metrics_supportability_metric("export/retry")
+        # A retry resends the payload, so it counts towards the bytes sent.
+        payload_byte_count = getattr(instance, "_nr_payload_bytes", 0)
+        if payload_byte_count:
+            _record_metrics_supportability_metric(
+                "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP/Metrics"
+            )
+
+    # Only gather the request details if recording audit logs
+    audit_log_path = settings.audit_log_file if settings else None
+    if audit_log_path:
+        # The audit log is written manually due to the slightly different
+        # information being processed by the HTTPClient Session's `log_request`
+        # and `log_response` methods compared to what is needed in the audit
+        # log.  To keep the formatting consistent, the audit log ID is manually
+        # incremented and retrieved for each request.
+        try:
+            application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID += 1
+            audit_log_id = application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID
+        except Exception:
+            audit_log_id = None
+
+        bound_args = bind_args(wrapped, args, kwargs)
+        url = bound_args.get("url")
+        request_headers = bound_args.get("headers")
+        request_body = bound_args.get("data")
+        request_byte_count = len(request_body) if request_body else 0
+
+        if not url or not request_headers or not request_body:
+            _logger.debug("No URL, headers, and/or body found for request.  Report this issue to New Relic support.")
+
+        if request_headers:
+            request_headers = {
+                k: obfuscate_license_key(v) if k.lower() == "api-key" else v for k, v in request_headers.items()
+            }
+
     result = wrapped(*args, **kwargs)
+
     if not result.error:
         if hasattr(instance, "_nr_export"):
             # This is a successful export; the tag can be removed.
@@ -470,73 +530,15 @@ def wrap_RequestsHTTPTransport_request(wrapped, instance, args, kwargs):
     else:
         instance._nr_export = True
 
-    return result
+    if not audit_log_path:
+        return result
 
-
-_meter_create_methods = (
-    "create_counter",
-    "create_up_down_counter",
-    "create_histogram",
-    "create_gauge",
-    "create_observable_counter",
-    "create_observable_up_down_counter",
-    "create_observable_gauge",
-)
-
-
-def instrument_MeterProvider(module):
-    if hasattr(module, "MeterProvider"):
-        wrap_function_wrapper(module, "MeterProvider.__init__", wrap_MeterProvider)
-        wrap_function_wrapper(module, "MeterProvider.get_meter", wrap_get_meter)
-
-    if hasattr(module, "Meter"):
-        for method_name in _meter_create_methods:
-            if hasattr(module.Meter, method_name):
-                wrap_function_wrapper(module, f"Meter.{method_name}", wrap_Meter_create_instrument)
-
-
-def wrap_requests_transport_request(wrapped, instance, args, kwargs):
-    application = application_instance()
-    settings = application.settings or global_settings()
-
-    if settings and not ((settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled) or settings.audit_log_file):
-        return wrapped(*args, **kwargs)
-
-    # Manually print the required information to the audit log.
-    # This done primarily due to the fact that there is slightly different
-    # information being processed by the HTTPClient Session's `log_request`
-    # and `log_response` methods compared to what is needed in the audit
-    # log.  To keep the formatting consistent, the audit log ID is manually
-    # incremented and retrieved for each request.
-
-    try:
-        application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID += 1
-        audit_log_id = application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID
-    except Exception:
-        audit_log_id = None
-    
-    bound_args = bind_args(wrapped, args, kwargs)
-    url = bound_args.get("url")
-    request_headers = bound_args.get("headers")
-    request_body = bound_args.get("data")
-    request_byte_count = len(request_body) if request_body else 0
-
-    if not url or not request_headers or not request_body:
-        _logger.debug("No URL, headers, and/or body found for request.  Report this issue to New Relic support.")
-
-    if request_headers:
-        request_headers = {
-            k: obfuscate_license_key(v) if k.lower() == "api-key" else v
-            for k, v in request_headers.items()
-        }
-
-    result = wrapped(*args, **kwargs)
     response_body = result.content()
     response_status_code = result.status_code
     response_headers = result.headers()
     response_byte_count = len(response_body) if response_body else 0
 
-    with Path(settings.audit_log_file).open("a") as audit_log_file:
+    with Path(audit_log_path).open("a") as audit_log_file:
         # Request
         print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
         print(file=audit_log_file)
@@ -584,6 +586,28 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
         audit_log_file.flush()
 
     return result
+
+
+_meter_create_methods = (
+    "create_counter",
+    "create_up_down_counter",
+    "create_histogram",
+    "create_gauge",
+    "create_observable_counter",
+    "create_observable_up_down_counter",
+    "create_observable_gauge",
+)
+
+
+def instrument_MeterProvider(module):
+    if hasattr(module, "MeterProvider"):
+        wrap_function_wrapper(module, "MeterProvider.__init__", wrap_MeterProvider)
+        wrap_function_wrapper(module, "MeterProvider.get_meter", wrap_get_meter)
+
+    if hasattr(module, "Meter"):
+        for method_name in _meter_create_methods:
+            if hasattr(module.Meter, method_name):
+                wrap_function_wrapper(module, f"Meter.{method_name}", wrap_Meter_create_instrument)
 
 
 def instrument_meter_api(module):

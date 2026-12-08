@@ -86,10 +86,10 @@ def environment_settings():
 
     try:
         import ssl
-    except ImportError:
-        pass
-    else:
+
         env.append(("OpenSSL version", ssl.OPENSSL_VERSION))
+    except Exception:
+        pass
 
     # Extensions information.
 

@@ -44,6 +44,12 @@ def test_openssl_version_omitted_without_ssl(monkeypatch):
     assert "OpenSSL version" not in dict(environment_settings())
 
 
+def test_openssl_version_omitted_when_ssl_is_broken(monkeypatch):
+    monkeypatch.setitem(sys.modules, "ssl", object())
+
+    assert "OpenSSL version" not in dict(environment_settings())
+
+
 def test_plugin_list():
     # Let's pretend we fired an import hook
     import pytest

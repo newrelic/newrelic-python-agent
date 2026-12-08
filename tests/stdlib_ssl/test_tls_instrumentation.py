@@ -403,7 +403,7 @@ def test_without_cryptography_and_unverified_peer_records_no_certificates(instru
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="requires fork")
 @pytest.mark.filterwarnings("ignore:This process:DeprecationWarning")
-def test_fork_resets_inventory(instrumented, tls_server, pki):
+def test_forked_child_drops_inherited_state(instrumented, tls_server, pki):
     fetch(tls_server(pki.ec), pki.ec.cert)
     assert instrumented.inventory._pending
 
@@ -411,11 +411,12 @@ def test_fork_resets_inventory(instrumented, tls_server, pki):
     pid = os.fork()
     if pid == 0:
         try:
+            instrumented.inventory.flush()
             clean = (
                 instrumented.inventory._pending == []
                 and instrumented.inventory._seen == {}
                 and instrumented.inventory._thread is None
-                and instrumented.inventory._lock.acquire(blocking=False)
+                and instrumented.stats.custom_events.num_samples == 0
             )
             os.write(write_fd, b"1" if clean else b"0")
         finally:
@@ -426,6 +427,83 @@ def test_fork_resets_inventory(instrumented, tls_server, pki):
     os.close(read_fd)
     os.waitpid(pid, 0)
     assert result == b"1"
+
+
+def test_pid_change_resets_state_with_a_fresh_lock(instrumented, tls_server, pki):
+    inventory = instrumented.inventory
+    port = tls_server(pki.ec)
+    fetch(port, pki.ec.cert)
+    assert inventory._pending
+
+    inherited_lock = inventory._lock
+    inherited_lock.acquire()
+    inventory._pid += 1
+
+    # An inherited lock that was held across the fork would deadlock here.
+    fetch(port, pki.ec.cert)
+
+    assert inventory._lock is not inherited_lock
+    assert inventory._pid == os.getpid()
+    assert len(inventory._pending) == 1
+    assert len(instrumented.events("SSLConnectionDetails")) == 1
+
+
+@pytest.fixture
+def inactive_application(instrumented, monkeypatch):
+    state = {"active": False}
+    monkeypatch.setattr(type(application_instance()), "active", property(lambda self: state["active"]))
+    instrumented.state = state
+    return instrumented
+
+
+def test_events_are_kept_until_the_application_is_active(inactive_application, tls_server, pki):
+    instrumented = inactive_application
+    fetch(tls_server(pki.ec), pki.ec.cert)
+
+    assert instrumented.inventory.flush() is False
+    assert len(instrumented.inventory._pending) == 1
+    assert instrumented.stats.custom_events.num_samples == 0
+
+    instrumented.state["active"] = True
+    assert instrumented.inventory.flush() is True
+    assert instrumented.inventory._pending == []
+    assert instrumented.stats.custom_events.num_samples == 2
+
+
+def test_kept_events_are_capped_and_not_duplicated_on_retry(inactive_application, tls_server, pki):
+    instrumented = inactive_application
+    instrumented.inventory.cap = 2
+    for index in range(4):
+        fetch_as(tls_server(pki.ec), pki.ec.cert, f"host{index}.example.test")
+
+    assert len(instrumented.inventory._pending) == 2
+    instrumented.inventory.flush()
+    instrumented.inventory.flush()
+    assert len(instrumented.inventory._pending) == 2
+
+
+def test_retry_backs_off_while_the_application_is_inactive(instrumented, tls_server, pki, monkeypatch):
+    inventory = instrumented.inventory
+    inventory.delay = 1.0
+    fetch(tls_server(pki.ec), pki.ec.cert)
+
+    waits = []
+    results = iter([False, False, False, False, False, False, False, True])
+
+    def fake_sleep(seconds):
+        waits.append(seconds)
+
+    def fake_flush():
+        handed_over = next(results)
+        if handed_over:
+            inventory._pending = []
+        return handed_over
+
+    monkeypatch.setattr(stdlib_ssl.time, "sleep", fake_sleep)
+    monkeypatch.setattr(inventory, "flush", fake_flush)
+    inventory._run()
+
+    assert waits == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]
 
 
 def test_window_thread_flushes_and_exits(instrumented, tls_server, pki):

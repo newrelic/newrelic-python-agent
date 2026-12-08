@@ -45,6 +45,7 @@ CERTIFICATE_EVENT = "SSLPeerCertificate"
 DEDUP_SECONDS = 3600.0
 MAX_EVENTS_PER_HOUR = 100
 FLUSH_DELAY_SECONDS = 1.0
+MAX_RETRY_DELAY_SECONDS = 60.0
 
 _SIGNATURE_NAMES = {
     "1.2.840.113549.1.1.5": "sha1WithRSAEncryption",
@@ -268,6 +269,8 @@ class _Inventory:
         self.reset()
 
     def reset(self):
+        # A forked child may inherit the lock held by a thread that no longer exists, so never reuse it.
+        self._pid = os.getpid()
         self._lock = threading.Lock()
         self._pending = []
         self._seen = {}
@@ -275,6 +278,11 @@ class _Inventory:
         self._hour_start = self.clock()
         self._thread = None
         self._logged = False
+
+    def _check_fork(self):
+        # uWSGI forks without running os.register_at_fork handlers, so detect a fork by pid like core/agent.py.
+        if os.getpid() != self._pid:
+            self.reset()
 
     def _debug_once(self, message):
         if not self._logged:
@@ -312,6 +320,7 @@ class _Inventory:
         if settings.high_security or not settings.collect_custom_events or not settings.custom_insights_events.enabled:
             return
 
+        self._check_fork()
         if self._exhausted():
             return
 
@@ -338,34 +347,45 @@ class _Inventory:
 
         entry = (host, port, protocol, cipher[0], chain, stdlib_leaf)
         with self._lock:
-            self._pending.append(entry)
+            if len(self._pending) < self.cap:
+                self._pending.append(entry)
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="NR-TLS-Inventory", daemon=True)
                 self._thread.start()
 
     def _run(self):
+        wait = self.delay
         while True:
-            time.sleep(self.delay)
-            self.flush()
+            time.sleep(wait)
+            handed_over = self.flush()
             with self._lock:
                 if not self._pending:
                     self._thread = None
                     return
+            wait = self.delay if handed_over else min(wait * 2, MAX_RETRY_DELAY_SECONDS)
 
     def flush(self):
+        """Hand pending events to the agent. Returns False when the application isn't active yet and they were kept."""
+        self._check_fork()
+        with self._lock:
+            if not self._pending:
+                return True
+
+        application = application_instance(activate=False)
+        if application is None or not application.active:
+            return False
+
         with self._lock:
             pending, self._pending = self._pending, []
-        if not pending:
-            return
 
         try:
-            self._emit(pending)
+            self._emit(pending, application)
         except Exception:
             self._debug_once("TLS instrumentation failed to record events.")
+        return True
 
-    def _emit(self, pending):
-        application = application_instance(activate=False)
-        settings = application.settings if application is not None else None
+    def _emit(self, pending, application):
+        settings = application.settings
         if (
             settings is None
             or settings.high_security
@@ -417,7 +437,6 @@ class _Inventory:
 
 
 _inventory = None
-_fork_handler_registered = False
 _shutdown_wrapped = False
 
 
@@ -428,11 +447,6 @@ def _flush_before_shutdown(wrapped, instance, args, kwargs):
     except Exception:
         _inventory._debug_once("TLS instrumentation could not flush before shutdown.")
     return wrapped(*args, **kwargs)
-
-
-def _reset_after_fork():
-    if _inventory is not None:
-        _inventory.reset()
 
 
 def _wrap_do_handshake(wrapped, instance, args, kwargs):
@@ -446,7 +460,7 @@ def _wrap_do_handshake(wrapped, instance, args, kwargs):
 
 
 def instrument_ssl(module):
-    global _inventory, _fork_handler_registered, _has_cryptography, _shutdown_wrapped
+    global _inventory, _has_cryptography, _shutdown_wrapped
 
     if not global_settings().tls_instrumentation.enabled:
         return
@@ -454,9 +468,6 @@ def instrument_ssl(module):
     if _inventory is None:
         _inventory = _Inventory()
     _has_cryptography = importlib.util.find_spec("cryptography") is not None
-    if not _fork_handler_registered and hasattr(os, "register_at_fork"):
-        os.register_at_fork(after_in_child=_reset_after_fork)
-        _fork_handler_registered = True
 
     wrap_function_wrapper(module, "SSLSocket.do_handshake", _wrap_do_handshake)
     wrap_function_wrapper(module, "SSLObject.do_handshake", _wrap_do_handshake)

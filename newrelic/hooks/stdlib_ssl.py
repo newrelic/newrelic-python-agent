@@ -23,13 +23,13 @@ ssl module can report it (Python 3.15 and later).
 """
 
 import hashlib
-import importlib.util
 import logging
 import os
 import ssl
 import sys
 import threading
 import time
+import warnings
 from functools import cache
 
 from newrelic.api.application import application_instance
@@ -145,17 +145,25 @@ def _dn_overrides(x509):
     }
 
 
-_has_cryptography = False
+_x509 = None
+_x509_checked = False
 
 
 def _cryptography_x509():
-    if not _has_cryptography:
-        return None
-    try:
-        from cryptography import x509
-    except ImportError:
-        return None
-    return x509
+    """Import cryptography on first use. It can be installed yet fail to import, for example on an ABI mismatch."""
+    global _x509, _x509_checked
+    if not _x509_checked:
+        try:
+            from cryptography import x509
+            from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa  # noqa: F401
+
+            _x509 = x509
+        except Exception:
+            _logger.debug(
+                "TLS instrumentation could not import cryptography, using the standard library.", exc_info=True
+            )
+        _x509_checked = True
+    return _x509
 
 
 def _escape_dn(value):
@@ -195,19 +203,19 @@ def _fields_from_stdlib_dict(info):
 
 
 def _key_info(key):
-    from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, rsa
+    from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa
 
     if isinstance(key, rsa.RSAPublicKey):
         return "RSA", key.key_size
     if isinstance(key, ec.EllipticCurvePublicKey):
         return "EC", key.curve.key_size
-    if isinstance(key, dsa.DSAPublicKey):
-        return "DSA", None
     if isinstance(key, ed25519.Ed25519PublicKey):
         return "Ed25519", None
     if isinstance(key, ed448.Ed448PublicKey):
         return "Ed448", None
-    return type(key).__name__, None
+    # Naming the dsa module's class warns on cryptography 51 and later, where DSA is deprecated.
+    name = type(key).__name__
+    return ("DSA" if name == "DSAPublicKey" else name), None
 
 
 def _fields_from_der(x509, der):
@@ -227,6 +235,15 @@ def _fields_from_der(x509, der):
     if key_size is not None:
         fields["keySize"] = key_size
     return fields
+
+
+def _parse_der(x509, der):
+    # cryptography warns about names it considers out of spec, and a warning filter set to "error" would drop the
+    # certificate. catch_warnings isn't thread-safe before Python 3.14 and the warnings come from the parse itself,
+    # so this keeps it to the parse of one certificate, at most 100 times an hour on the flush thread.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _fields_from_der(x509, der)
 
 
 def _peer(sslobj):
@@ -375,12 +392,16 @@ class _Inventory:
         if not self._admit(CONNECTION_EVENT, key):
             return
 
-        if _has_cryptography:
-            chain, stdlib_leaf = _der_chain(sslobj, leaf), None
-        else:
-            chain, stdlib_leaf = None, sslobj.getpeercert()
-
-        entry = (host, port, protocol, cipher[0], chain, stdlib_leaf, _key_exchange_group(sslobj))
+        # Import cryptography later, on the flush thread. If it can't be imported the standard library details are used.
+        entry = (
+            host,
+            port,
+            protocol,
+            cipher[0],
+            _der_chain(sslobj, leaf),
+            sslobj.getpeercert(),
+            _key_exchange_group(sslobj),
+        )
         with self._lock:
             if len(self._pending) < self.cap:
                 self._pending.append(entry)
@@ -389,15 +410,23 @@ class _Inventory:
                 self._thread.start()
 
     def _run(self):
-        wait = self.delay
-        while True:
-            time.sleep(wait)
-            handed_over = self.flush()
+        try:
+            wait = self.delay
+            while True:
+                time.sleep(wait)
+                handed_over = self.flush()
+                with self._lock:
+                    if not self._pending:
+                        self._thread = None
+                        return
+                wait = self.delay if handed_over else min(wait * 2, MAX_RETRY_DELAY_SECONDS)
+        except Exception:
+            self._debug_once("TLS instrumentation flush thread stopped.")
+        finally:
+            # Unregister after a failure so the next handshake can start a new thread. Events stay pending.
             with self._lock:
-                if not self._pending:
+                if self._thread is threading.current_thread():
                     self._thread = None
-                    return
-            wait = self.delay if handed_over else min(wait * 2, MAX_RETRY_DELAY_SECONDS)
 
     def flush(self):
         """Hand pending events to the agent. Returns False when the application isn't active yet and they were kept."""
@@ -444,8 +473,8 @@ class _Inventory:
                 peer["peerPort"] = port
 
             try:
-                if chain is not None and x509 is not None:
-                    parsed = [_fields_from_der(x509, der) for der in chain]
+                if x509 is not None and chain:
+                    parsed = [_parse_der(x509, der) for der in chain]
                 else:
                     parsed = [_fields_from_stdlib_dict(stdlib_leaf)] if stdlib_leaf else []
             except Exception:
@@ -497,14 +526,13 @@ def _wrap_do_handshake(wrapped, instance, args, kwargs):
 
 
 def instrument_ssl(module):
-    global _inventory, _has_cryptography, _shutdown_wrapped
+    global _inventory, _shutdown_wrapped
 
     if not global_settings().tls_instrumentation.enabled:
         return
 
     if _inventory is None:
         _inventory = _Inventory()
-    _has_cryptography = importlib.util.find_spec("cryptography") is not None
 
     wrap_function_wrapper(module, "SSLSocket.do_handshake", _wrap_do_handshake)
     wrap_function_wrapper(module, "SSLObject.do_handshake", _wrap_do_handshake)

@@ -17,6 +17,7 @@ import http.server
 import ipaddress
 import ssl
 import threading
+import warnings
 from types import SimpleNamespace
 
 import pytest
@@ -34,7 +35,7 @@ cryptography = pytest.importorskip("cryptography")
 
 from cryptography import x509  # noqa: E402
 from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
-from cryptography.hazmat.primitives.asymmetric import ec, rsa  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa  # noqa: E402
 from cryptography.x509.oid import NameOID  # noqa: E402
 
 _default_settings = {
@@ -149,6 +150,18 @@ def pki(tmp_path_factory):
     )
     long_cert = _certificate(long_name, long_name, long_key.public_key(), long_key, hashes.SHA256())
 
+    ed25519_key = ed25519.Ed25519PrivateKey.generate()
+    ed25519_cert = _certificate(_name("localhost"), _name("localhost"), ed25519_key.public_key(), ed25519_key, None)
+
+    ed448_key = ed448.Ed448PrivateKey.generate()
+    ed448_cert = _certificate(_name("localhost"), _name("localhost"), ed448_key.public_key(), ed448_key, None)
+
+    huge_key = ec.generate_private_key(ec.SECP256R1())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        huge_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "C" * 10240, _validate=False)])
+        huge_cert = _certificate(huge_name, huge_name, huge_key.public_key(), huge_key, hashes.SHA256())
+
     ca_key = ec.generate_private_key(ec.SECP384R1())
     ca_name = _name("Test CA")
     ca_cert = _certificate(ca_name, ca_name, ca_key.public_key(), ca_key, hashes.SHA384(), ca=True)
@@ -164,6 +177,9 @@ def pki(tmp_path_factory):
         multi=_pki_entry(directory, "multi", [multi_cert], multi_key),
         extra_attributes=_pki_entry(directory, "extra", [extra_cert], extra_key),
         long=_pki_entry(directory, "long", [long_cert], long_key),
+        ed25519=_pki_entry(directory, "ed25519", [ed25519_cert], ed25519_key),
+        ed448=_pki_entry(directory, "ed448", [ed448_cert], ed448_key),
+        huge_name=_pki_entry(directory, "huge", [huge_cert], huge_key),
         chain=chain,
     )
 
@@ -218,6 +234,9 @@ def instrumented(tls_settings, monkeypatch):
 
     stats = core_application_stats_engine(None)
     stats.reset_stats(stats.settings)
+
+    monkeypatch.setattr(stdlib_ssl, "_x509", None)
+    monkeypatch.setattr(stdlib_ssl, "_x509_checked", False)
 
     stdlib_ssl.instrument_ssl(ssl)
     inventory = stdlib_ssl._inventory

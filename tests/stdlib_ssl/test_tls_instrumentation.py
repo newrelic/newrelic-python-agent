@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import asyncio
+import builtins
 import http.client
 import os
 import select
@@ -24,6 +25,7 @@ import sys
 import threading
 import time
 import urllib.request
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -36,6 +38,18 @@ from newrelic.hooks import stdlib_ssl
 
 HOST = "127.0.0.1"
 PEER = {"language": "python"}
+
+
+def disable_cryptography(monkeypatch):
+    monkeypatch.setattr(stdlib_ssl, "_x509", None)
+    monkeypatch.setattr(stdlib_ssl, "_x509_checked", True)
+
+
+def wait_for(condition, timeout=10):
+    deadline = time.time() + timeout
+    while not condition() and time.time() < deadline:
+        time.sleep(0.01)
+    return condition()
 
 
 def fetch(port, cafile):
@@ -375,7 +389,7 @@ def test_unparseable_certificate_still_records_connection(instrumented, tls_serv
 
 
 def test_without_cryptography_records_stdlib_fields(instrumented, tls_server, pki, monkeypatch):
-    monkeypatch.setattr(stdlib_ssl, "_has_cryptography", False)
+    disable_cryptography(monkeypatch)
     fetch(tls_server(pki.multi), pki.multi.cert)
 
     (connection,) = instrumented.events("SSLConnectionDetails")
@@ -391,7 +405,7 @@ def test_without_cryptography_records_stdlib_fields(instrumented, tls_server, pk
 
 
 def test_without_cryptography_and_unverified_peer_records_no_certificates(instrumented, tls_server, pki, monkeypatch):
-    monkeypatch.setattr(stdlib_ssl, "_has_cryptography", False)
+    disable_cryptography(monkeypatch)
     port = tls_server(pki.ec)
     context = ssl.create_default_context()
     context.check_hostname = False
@@ -534,7 +548,7 @@ def test_fallback_names_match_cryptography_names(instrumented, tls_server, pki, 
     fetch(port, pki.multi.cert)
     (with_cryptography,) = instrumented.events("SSLPeerCertificate")
 
-    monkeypatch.setattr(stdlib_ssl, "_has_cryptography", False)
+    disable_cryptography(monkeypatch)
     instrumented.inventory.reset()
     fetch(port, pki.multi.cert)
     (without_cryptography,) = instrumented.events("SSLPeerCertificate")
@@ -549,7 +563,7 @@ def test_fallback_writes_dotted_oids_like_cryptography(instrumented, tls_server,
     (with_cryptography,) = instrumented.events("SSLPeerCertificate")
     assert with_cryptography["principalName"] == "CN=localhost,2.5.4.12=Engineer,2.5.4.42=Ada"
 
-    monkeypatch.setattr(stdlib_ssl, "_has_cryptography", False)
+    disable_cryptography(monkeypatch)
     instrumented.inventory.reset()
     fetch(port, pki.extra_attributes.cert)
     (without_cryptography,) = instrumented.events("SSLPeerCertificate")
@@ -752,3 +766,125 @@ def test_reported_key_exchange_group_reaches_the_event(instrumented, tls_server,
 
     (connection,) = instrumented.events("SSLConnectionDetails")
     assert connection["keyExchangeGroup"] == "x25519"
+
+
+@pytest.fixture
+def thread_errors(monkeypatch):
+    errors = []
+    monkeypatch.setattr(threading, "excepthook", errors.append)
+    return errors
+
+
+def test_flush_thread_survives_an_exception(instrumented, tls_server, pki, monkeypatch, thread_errors, capfd):
+    inventory = instrumented.inventory
+    inventory.delay = 0.01
+    working = stdlib_ssl.application_instance
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("no application")
+
+    monkeypatch.setattr(stdlib_ssl, "application_instance", explode)
+    port = tls_server(pki.ec)
+    fetch(port, pki.ec.cert)
+
+    assert wait_for(lambda: inventory._thread is None), "the failed flush thread is still registered"
+    assert len(inventory._pending) == 1
+    assert thread_errors == []
+    assert "Traceback" not in capfd.readouterr().err
+
+    monkeypatch.setattr(stdlib_ssl, "application_instance", working)
+    fetch_as(port, pki.ec.cert, "second.example.test")
+
+    assert wait_for(lambda: inventory._thread is None and not inventory._pending), "a new flush thread did not finish"
+    assert thread_errors == []
+    assert len(instrumented.events("SSLConnectionDetails")) == 2
+
+
+def test_flush_thread_logs_a_failure_once(instrumented, tls_server, pki, monkeypatch, thread_errors, caplog):
+    inventory = instrumented.inventory
+    inventory.delay = 0.01
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("no application")
+
+    monkeypatch.setattr(stdlib_ssl, "application_instance", explode)
+    port = tls_server(pki.ec)
+    with caplog.at_level("DEBUG", logger=stdlib_ssl._logger.name):
+        for index in range(3):
+            fetch_as(port, pki.ec.cert, f"host{index}.example.test")
+            assert wait_for(lambda: inventory._thread is None)
+
+    assert len([r for r in caplog.records if r.name == stdlib_ssl._logger.name]) == 1
+    assert thread_errors == []
+
+
+def events_under_error_warnings(instrumented, event_type):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        return instrumented.events(event_type)
+
+
+@pytest.mark.parametrize("label", ["ed25519", "ed448", "huge_name"])
+def test_library_warnings_do_not_drop_certificate_data(instrumented, tls_server, pki, label):
+    entry = getattr(pki, label)
+    fetch(tls_server(entry), entry.cert)
+
+    (connection,) = events_under_error_warnings(instrumented, "SSLConnectionDetails")
+    assert connection["principalName"].startswith("CN=")
+    (certificate,) = instrumented.events("SSLPeerCertificate")
+    assert certificate["principalName"] == connection["principalName"]
+    if label != "huge_name":
+        assert certificate["keyAlgorithm"] == {"ed25519": "Ed25519", "ed448": "Ed448"}[label]
+        assert "keySize" not in certificate
+
+
+def test_warning_raised_while_parsing_does_not_drop_the_certificate(instrumented, tls_server, pki, monkeypatch):
+    real = stdlib_ssl._key_info
+
+    def warns(key):
+        warnings.warn("a library warning", UserWarning, stacklevel=2)
+        return real(key)
+
+    monkeypatch.setattr(stdlib_ssl, "_key_info", warns)
+    fetch(tls_server(pki.ec), pki.ec.cert)
+
+    (connection,) = events_under_error_warnings(instrumented, "SSLConnectionDetails")
+    assert connection["principalName"] == "CN=localhost"
+    (certificate,) = instrumented.events("SSLPeerCertificate")
+    assert certificate["keyAlgorithm"] == "EC"
+
+
+@pytest.mark.parametrize("failure", [ImportError("broken wheel"), OSError("ABI mismatch"), RuntimeError("init failed")])
+def test_unimportable_cryptography_falls_back_to_the_stdlib(
+    instrumented, tls_server, pki, monkeypatch, caplog, failure
+):
+    real_import = builtins.__import__
+
+    def failing_import(name, namespace=None, *args, **kwargs):
+        if name.split(".")[0] == "cryptography" and (namespace or {}).get("__name__") == stdlib_ssl.__name__:
+            raise failure
+        return real_import(name, namespace, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", failing_import)
+    port = tls_server(pki.multi)
+    with caplog.at_level("DEBUG", logger=stdlib_ssl._logger.name):
+        fetch(port, pki.multi.cert)
+        fetch_as(port, pki.multi.cert, "second.example.test")
+        connections = instrumented.events("SSLConnectionDetails")
+        certificates = instrumented.events("SSLPeerCertificate")
+
+    assert [c["principalName"] for c in connections] == ["CN=localhost,O=Probe Test,C=US"] * 2
+    assert [c["serialNumber"] for c in certificates] == ["abc"] * 2
+    assert "keyAlgorithm" not in certificates[0]
+    assert len([r for r in caplog.records if "cryptography" in r.getMessage()]) == 1
+
+
+def test_cryptography_is_imported_on_first_use(instrumented, tls_server, pki):
+    assert stdlib_ssl._x509_checked is False
+
+    fetch(tls_server(pki.ec), pki.ec.cert)
+    assert stdlib_ssl._x509_checked is False
+    instrumented.events("SSLConnectionDetails")
+
+    assert stdlib_ssl._x509_checked is True
+    assert stdlib_ssl._x509 is x509

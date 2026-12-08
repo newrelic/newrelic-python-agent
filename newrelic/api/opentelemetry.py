@@ -1047,7 +1047,9 @@ def meter_provider_resource_and_reader_generator(settings):
             session.proxies.update(proxies)
 
         exporter = OTLPMetricExporter(
-            endpoint=f"https://{settings.host}:{settings.port}/v1/metrics",
+            # `port` will default to 443, but audit log will
+            # show `0` for port unless otherwise specified.
+            endpoint=f"https://{settings.host}:{settings.port or 443}/v1/metrics",
             headers={"api-key": settings.license_key},
             timeout=export_timeout / 1000,
             compression=Compression.Gzip,

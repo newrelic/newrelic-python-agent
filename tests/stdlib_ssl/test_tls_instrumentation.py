@@ -62,7 +62,6 @@ def test_rsa_3072_leaf(instrumented, tls_server, pki):
     assert connection["language"] == "python"
     assert connection["entityGuid"] == "TESTENTITYGUID"
     assert connection["host"]
-    assert "keyExchangeGroup" not in connection
 
     (certificate,) = instrumented.events("SSLPeerCertificate")
     cert = pki.rsa.x509
@@ -566,7 +565,7 @@ def test_golden_name_through_agent_hooks(instrumented, monkeypatch):
     der = ssl.PEM_cert_to_DER_cert(GOLDEN_CERT.read_text())
     recorded = []
     monkeypatch.setattr(stdlib_ssl, "record_custom_event", lambda *args, **kwargs: recorded.append(args))
-    instrumented.inventory._pending.append((HOST, 443, "TLSv1.3", "TLS_AES_256_GCM_SHA384", [der], None))
+    instrumented.inventory._pending.append((HOST, 443, "TLSv1.3", "TLS_AES_256_GCM_SHA384", [der], None, None))
     instrumented.inventory.flush()
 
     assert {attributes["principalName"] for _, attributes in recorded} == {GOLDEN_NAME}
@@ -652,3 +651,50 @@ def test_agent_http_client_is_excluded_by_context_before_a_session_exists(instru
 
     fetch(port, pki.ec.cert)
     assert len(instrumented.events("SSLConnectionDetails")) == 1
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [
+        ("prime256v1", "secp256r1"),
+        ("secp256r1", "secp256r1"),
+        ("P-384", "secp384r1"),
+        ("secp521r1", "secp521r1"),
+        ("X25519", "x25519"),
+        ("x448", "x448"),
+        ("X25519MLKEM768", "X25519MLKEM768"),
+        ("SecP256r1MLKEM768", "SecP256r1MLKEM768"),
+        ("SecP384r1MLKEM1024", "SecP384r1MLKEM1024"),
+        ("ffdhe2048", None),
+        ("", None),
+        ("NONE", None),
+        (None, None),
+        (b"x25519", None),
+    ],
+)
+def test_key_exchange_group_names(reported, expected):
+    assert stdlib_ssl._key_exchange_group(SimpleNamespace(group=lambda: reported)) == expected
+
+
+def test_key_exchange_group_is_omitted_when_unavailable_or_failing():
+    def fail():
+        raise ssl.SSLError("no group")
+
+    assert stdlib_ssl._key_exchange_group(SimpleNamespace()) is None
+    assert stdlib_ssl._key_exchange_group(SimpleNamespace(group=fail)) is None
+
+
+@pytest.mark.skipif(not hasattr(ssl.SSLSocket, "group"), reason="ssl group() needs Python 3.15")
+def test_key_exchange_group_recorded_from_a_real_handshake(instrumented, tls_server, pki):
+    fetch(tls_server(pki.ec), pki.ec.cert)
+
+    (connection,) = instrumented.events("SSLConnectionDetails")
+    assert connection["keyExchangeGroup"] in stdlib_ssl._GROUP_NAMES.values()
+
+
+def test_reported_key_exchange_group_reaches_the_event(instrumented, tls_server, pki, monkeypatch):
+    monkeypatch.setattr(stdlib_ssl, "_key_exchange_group", lambda sslobj: "x25519")
+    fetch(tls_server(pki.ec), pki.ec.cert)
+
+    (connection,) = instrumented.events("SSLConnectionDetails")
+    assert connection["keyExchangeGroup"] == "x25519"

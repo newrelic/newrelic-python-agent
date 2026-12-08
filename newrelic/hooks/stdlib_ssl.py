@@ -18,7 +18,8 @@ Records SSLConnectionDetails and SSLPeerCertificate custom events. Each distinct
 recorded once per hour, up to 100 events of each type per hour. keyAlgorithm, keySize and
 signatureAlgorithm need the optional cryptography package. Without it only the leaf certificate
 details that the standard library exposes are recorded, and a connection that does not verify the
-peer (CERT_NONE) records no certificate events. The key exchange group is never recorded.
+peer (CERT_NONE) records no certificate events. The key exchange group is recorded only where the
+ssl module can report it (Python 3.15 and later).
 """
 
 import hashlib
@@ -91,6 +92,16 @@ _IANA_CIPHER_NAMES = {
     "AES256-SHA": "TLS_RSA_WITH_AES_256_CBC_SHA",
     "ECDHE-RSA-DES-CBC3-SHA": "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA",
     "DES-CBC3-SHA": "TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+}
+
+# IANA TLS Supported Groups names, keyed by every runtime spelling in lowercase.
+_GROUP_NAMES = {
+    **{name.lower(): name for name in ("secp256r1", "secp384r1", "secp521r1", "x25519", "x448")},
+    **{name.lower(): name for name in ("X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024")},
+    "prime256v1": "secp256r1",
+    "p-256": "secp256r1",
+    "p-384": "secp384r1",
+    "p-521": "secp521r1",
 }
 
 _JURISDICTION_C = "1.3.6.1.4.1.311.60.2.1.3"
@@ -215,6 +226,17 @@ def _peer(sslobj):
     if isinstance(address, tuple) and len(address) >= 2:
         return host or address[0], address[1]
     return host, None
+
+
+def _key_exchange_group(sslobj):
+    group = getattr(sslobj, "group", None)
+    if group is None:
+        return None
+    try:
+        name = group()
+    except Exception:
+        return None
+    return _GROUP_NAMES.get(name.lower()) if isinstance(name, str) else None
 
 
 def _der_chain(sslobj, leaf):
@@ -345,7 +367,7 @@ class _Inventory:
         else:
             chain, stdlib_leaf = None, sslobj.getpeercert()
 
-        entry = (host, port, protocol, cipher[0], chain, stdlib_leaf)
+        entry = (host, port, protocol, cipher[0], chain, stdlib_leaf, _key_exchange_group(sslobj))
         with self._lock:
             if len(self._pending) < self.cap:
                 self._pending.append(entry)
@@ -401,7 +423,7 @@ class _Inventory:
         now_ms = int(time.time() * 1000)
         x509 = _cryptography_x509()
 
-        for host, port, protocol, cipher, chain, stdlib_leaf in pending:
+        for host, port, protocol, cipher, chain, stdlib_leaf, group in pending:
             peer = {}
             if host is not None:
                 peer["peerHostName"] = host
@@ -418,6 +440,8 @@ class _Inventory:
                 parsed = []
 
             connection = {**peer, "protocolVersion": protocol, "cipherSuite": _IANA_CIPHER_NAMES.get(cipher, cipher)}
+            if group is not None:
+                connection["keyExchangeGroup"] = group
             if parsed:
                 connection["principalName"] = parsed[0]["principalName"]
             self._record(CONNECTION_EVENT, {**connection, **local}, application)

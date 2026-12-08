@@ -159,8 +159,9 @@ class AgentProtocol:
     }
 
     def __init__(self, settings, host=None, client_cls=ApplicationModeClient):
+        self._audit_log_fp = None
         if settings.audit_log_file:
-            audit_log_fp = Path(settings.audit_log_file).open("a")
+            self._audit_log_fp = audit_log_fp = Path(settings.audit_log_file).open("a")
         else:
             audit_log_fp = None
 
@@ -217,6 +218,11 @@ class AgentProtocol:
 
     def close_connection(self):
         self.client.close_connection()
+
+    def close_audit_log_file(self):
+        if self._audit_log_fp:
+            self._audit_log_fp.close()
+            self._audit_log_fp = None
 
     def send(self, method, payload=(), path="/agent_listener/invoke_raw_method"):
         params, headers, payload = self._to_http(method, payload)

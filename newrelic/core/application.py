@@ -1736,6 +1736,7 @@ class Application:
             pass
 
         self._active_session.close_connection()
+        self._active_session.close_audit_log_file()
 
         self._active_session = None
         self._harvest_enabled = False

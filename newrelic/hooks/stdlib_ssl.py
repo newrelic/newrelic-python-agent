@@ -29,7 +29,6 @@ import ssl
 import sys
 import threading
 import time
-import warnings
 from functools import cache
 
 from newrelic.api.application import application_instance
@@ -235,15 +234,6 @@ def _fields_from_der(x509, der):
     if key_size is not None:
         fields["keySize"] = key_size
     return fields
-
-
-def _parse_der(x509, der):
-    # cryptography warns about names it considers out of spec, and a warning filter set to "error" would drop the
-    # certificate. catch_warnings isn't thread-safe before Python 3.14 and the warnings come from the parse itself,
-    # so this keeps it to the parse of one certificate, at most 100 times an hour on the flush thread.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return _fields_from_der(x509, der)
 
 
 def _peer(sslobj):
@@ -472,14 +462,19 @@ class _Inventory:
             if port is not None:
                 peer["peerPort"] = port
 
-            try:
-                if x509 is not None and chain:
-                    parsed = [_parse_der(x509, der) for der in chain]
-                else:
-                    parsed = [_fields_from_stdlib_dict(stdlib_leaf)] if stdlib_leaf else []
-            except Exception:
-                self._debug_once("TLS instrumentation could not parse a peer certificate.")
-                parsed = []
+            parsed = []
+            if x509 is not None and chain:
+                try:
+                    parsed = [_fields_from_der(x509, der) for der in chain]
+                except Exception:
+                    # Includes library warnings raised under an "error" warnings filter. The app's warning filters are left
+                    # alone because changing them isn't thread-safe before Python 3.14.
+                    self._debug_once("TLS instrumentation could not parse a peer certificate.")
+            if not parsed and stdlib_leaf:
+                try:
+                    parsed = [_fields_from_stdlib_dict(stdlib_leaf)]
+                except Exception:
+                    self._debug_once("TLS instrumentation could not parse a peer certificate.")
 
             connection = {**peer, "protocolVersion": protocol, "cipherSuite": _IANA_CIPHER_NAMES.get(cipher, cipher)}
             if group is not None:

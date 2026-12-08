@@ -384,6 +384,22 @@ def test_unparseable_certificate_still_records_connection(instrumented, tls_serv
     fetch(tls_server(pki.ec), pki.ec.cert)
 
     (connection,) = instrumented.events("SSLConnectionDetails")
+    assert connection["principalName"] == "CN=localhost"
+    (certificate,) = instrumented.events("SSLPeerCertificate")
+    assert certificate["principalName"] == "CN=localhost"
+
+
+def test_unparseable_certificate_without_stdlib_data_records_connection_only(
+    instrumented, tls_server, pki, monkeypatch
+):
+    def explode(*args, **kwargs):
+        raise ValueError("bad certificate")
+
+    monkeypatch.setattr(stdlib_ssl, "_fields_from_der", explode)
+    monkeypatch.setattr(stdlib_ssl, "_fields_from_stdlib_dict", explode)
+    fetch(tls_server(pki.ec), pki.ec.cert)
+
+    (connection,) = instrumented.events("SSLConnectionDetails")
     assert "principalName" not in connection
     assert instrumented.events("SSLPeerCertificate") == []
 
@@ -851,7 +867,17 @@ def test_warning_raised_while_parsing_does_not_drop_the_certificate(instrumented
     (connection,) = events_under_error_warnings(instrumented, "SSLConnectionDetails")
     assert connection["principalName"] == "CN=localhost"
     (certificate,) = instrumented.events("SSLPeerCertificate")
-    assert certificate["keyAlgorithm"] == "EC"
+    assert certificate["principalName"] == "CN=localhost"
+    assert certificate["sequence"] == 0
+
+
+def test_parsing_leaves_the_application_warning_filters_alone(instrumented, tls_server, pki):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        filters = list(warnings.filters)
+        fetch(tls_server(pki.ec), pki.ec.cert)
+        instrumented.events("SSLConnectionDetails")
+        assert warnings.filters == filters
 
 
 @pytest.mark.parametrize("failure", [ImportError("broken wheel"), OSError("ABI mismatch"), RuntimeError("init failed")])

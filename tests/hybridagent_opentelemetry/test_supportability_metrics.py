@@ -182,7 +182,10 @@ def test_export_retry_tag_cleared(otlp_client, application):
 
 
 # The bytes sent are the uncompressed serialized payload (7 bytes).
-@validate_metric_payload(metrics=[("Supportability/Python/OTLP/Metrics/Output/Bytes", 1)])
+@validate_metric_payload(metrics=[
+    ("Supportability/Python/OTLP/Output/Bytes", 1),
+    ("Supportability/Python/OTLP/Metrics/Output/Bytes", 1),
+])
 def test_export_output_bytes(otlp_client, application):
     assert otlp_client(FakeResponse(200, "OK")).export(b"payload").success
 
@@ -190,7 +193,10 @@ def test_export_output_bytes(otlp_client, application):
 
 
 # A retry resends the payload, so it is counted again.
-@validate_metric_payload(metrics=[("Supportability/Python/OTLP/Metrics/Output/Bytes", 2)])
+@validate_metric_payload(metrics=[
+    ("Supportability/Python/OTLP/Output/Bytes", 2),
+    ("Supportability/Python/OTLP/Metrics/Output/Bytes", 2)
+])
 def test_export_output_bytes_retry(otlp_client, application):
     assert otlp_client(requests.exceptions.ConnectionError(), FakeResponse(200, "OK")).export(b"payload").success
 

@@ -461,6 +461,9 @@ def wrap_OTLPHTTPClient_export(wrapped, instance, args, kwargs):
         _record_metrics_supportability_metric(
             "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP/Metrics"
         )
+        _record_metrics_supportability_metric(
+            "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP"
+        )
         transport = getattr(instance, "_transport", None)
         if transport is not None:
             transport._nr_payload_bytes = payload_byte_count
@@ -491,6 +494,9 @@ def wrap_RequestsHTTPTransport_request(wrapped, instance, args, kwargs):
         if payload_byte_count:
             _record_metrics_supportability_metric(
                 "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP/Metrics"
+            )
+            _record_metrics_supportability_metric(
+                "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP"
             )
 
     # Only gather the request details if recording audit logs

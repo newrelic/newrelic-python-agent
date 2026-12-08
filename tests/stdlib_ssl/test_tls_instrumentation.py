@@ -534,6 +534,30 @@ def test_fallback_names_match_cryptography_names(instrumented, tls_server, pki, 
     assert without_cryptography["issuerName"] == with_cryptography["issuerName"]
 
 
+def test_fallback_writes_dotted_oids_like_cryptography(instrumented, tls_server, pki, monkeypatch):
+    port = tls_server(pki.extra_attributes)
+    fetch(port, pki.extra_attributes.cert)
+    (with_cryptography,) = instrumented.events("SSLPeerCertificate")
+    assert with_cryptography["principalName"] == "CN=localhost,2.5.4.12=Engineer,2.5.4.42=Ada"
+
+    monkeypatch.setattr(stdlib_ssl, "_has_cryptography", False)
+    instrumented.inventory.reset()
+    fetch(port, pki.extra_attributes.cert)
+    (without_cryptography,) = instrumented.events("SSLPeerCertificate")
+
+    assert without_cryptography["principalName"] == with_cryptography["principalName"]
+
+
+@pytest.mark.filterwarnings("ignore:DSA is deprecated")
+def test_key_size_is_only_set_for_rsa_and_ec():
+    from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed25519, rsa
+
+    assert stdlib_ssl._key_info(rsa.generate_private_key(65537, 2048).public_key()) == ("RSA", 2048)
+    assert stdlib_ssl._key_info(ec.generate_private_key(ec.SECP384R1()).public_key()) == ("EC", 384)
+    assert stdlib_ssl._key_info(dsa.generate_private_key(2048).public_key()) == ("DSA", None)
+    assert stdlib_ssl._key_info(ed25519.Ed25519PrivateKey.generate().public_key()) == ("Ed25519", None)
+
+
 @pytest.mark.parametrize(
     "rdns,expected",
     [
@@ -541,6 +565,8 @@ def test_fallback_names_match_cryptography_names(instrumented, tls_server, pki, 
         ((((("commonName", "a"), ("organizationalUnitName", "b")),)), "CN=a+OU=b"),
         ((((("commonName", "caf\u00e9"),),)), "CN=caf\u00e9"),
         ((((("commonName", "a,b"),),)), "CN=a\\,b"),
+        ((((("givenName", "Ada"),), (("title", "Dr"),))), "2.5.4.12=Dr,2.5.4.42=Ada"),
+        ((((("1.2.3.4.5", "v"),),)), "1.2.3.4.5=v"),
     ],
 )
 def test_fallback_dn_formatting(rdns, expected):
@@ -593,6 +619,16 @@ def test_lowered_max_attribute_value_is_respected(instrumented, monkeypatch):
     assert (
         len(create_custom_event("OtherEvent", {"principalName": value}, settings=settings)[1]["principalName"]) == 255
     )
+
+
+@pytest.mark.parametrize("limit", [256, 300, 4094])
+def test_raised_max_attribute_value_is_not_overridden(instrumented, monkeypatch, limit):
+    from newrelic.core.custom_event import create_custom_event
+
+    settings = instrumented.settings.app_settings
+    monkeypatch.setattr(settings.custom_insights_events, "max_attribute_value", limit)
+    event = create_custom_event("SSLConnectionDetails", {"principalName": "x" * 5000}, settings=settings)
+    assert len(event[1]["principalName"]) == limit
 
 
 def test_pending_events_flush_before_agent_shutdown(instrumented, tls_server, pki):

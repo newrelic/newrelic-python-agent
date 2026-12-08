@@ -132,6 +132,16 @@ def pki(tmp_path_factory):
     )
     multi_cert = _certificate(multi_name, multi_name, multi_key.public_key(), multi_key, hashes.SHA256(), serial=0x0ABC)
 
+    extra_key = ec.generate_private_key(ec.SECP256R1())
+    extra_name = x509.Name(
+        [
+            x509.NameAttribute(NameOID.GIVEN_NAME, "Ada"),
+            x509.NameAttribute(NameOID.TITLE, "Engineer"),
+            x509.NameAttribute(NameOID.COMMON_NAME, "localhost"),
+        ]
+    )
+    extra_cert = _certificate(extra_name, extra_name, extra_key.public_key(), extra_key, hashes.SHA256())
+
     long_key = ec.generate_private_key(ec.SECP256R1())
     long_name = x509.Name(
         [x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, f"unit-{index:02d}-" + "x" * 50) for index in range(40)]
@@ -152,6 +162,7 @@ def pki(tmp_path_factory):
         rsa=_pki_entry(directory, "rsa", [rsa_cert], rsa_key),
         ec=_pki_entry(directory, "ec", [ec_cert], ec_key),
         multi=_pki_entry(directory, "multi", [multi_cert], multi_key),
+        extra_attributes=_pki_entry(directory, "extra", [extra_cert], extra_key),
         long=_pki_entry(directory, "long", [long_cert], long_key),
         chain=chain,
     )

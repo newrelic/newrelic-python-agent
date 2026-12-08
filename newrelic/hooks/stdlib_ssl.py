@@ -167,9 +167,21 @@ def _escape_dn(value):
     return value
 
 
+@cache
+def _dn_attribute(name):
+    short_name = _DN_NAMES.get(name)
+    if short_name is not None:
+        return short_name
+    # The stdlib reports OpenSSL long names such as givenName, which cryptography writes as dotted OIDs.
+    try:
+        return ssl._ASN1Object.fromname(name).oid
+    except Exception:
+        return name
+
+
 def _dn_text(rdns):
     return ",".join(
-        "+".join(f"{_DN_NAMES.get(key, key)}={_escape_dn(value)}" for key, value in rdn) for rdn in reversed(rdns)
+        "+".join(f"{_dn_attribute(key)}={_escape_dn(value)}" for key, value in rdn) for rdn in reversed(rdns)
     )
 
 
@@ -190,7 +202,7 @@ def _key_info(key):
     if isinstance(key, ec.EllipticCurvePublicKey):
         return "EC", key.curve.key_size
     if isinstance(key, dsa.DSAPublicKey):
-        return "DSA", key.key_size
+        return "DSA", None
     if isinstance(key, ed25519.Ed25519PublicKey):
         return "Ed25519", None
     if isinstance(key, ed448.Ed448PublicKey):

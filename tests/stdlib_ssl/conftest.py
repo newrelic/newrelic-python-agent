@@ -205,6 +205,7 @@ def tls_settings(collector_agent_registration, monkeypatch):
     monkeypatch.setattr(settings.tls_instrumentation, "enabled", True)
     monkeypatch.setattr(settings, "high_security", False)
     app_settings = application_instance().settings
+    monkeypatch.setattr(app_settings.tls_instrumentation, "enabled", True)
     monkeypatch.setattr(app_settings, "entity_guid", ENTITY_GUID)
     return SimpleNamespace(global_settings=settings, app_settings=app_settings)
 

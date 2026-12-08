@@ -169,9 +169,9 @@ def create_custom_event(event_type, params, settings=None, is_ml_event=False):
                     max_length = None
                 else:
                     max_length = settings.custom_insights_events.max_attribute_value
-                    # Only the unset default is raised. A user's value, higher or lower, is honored, though an
-                    # explicit 255 can't be told apart from the default.
-                    if max_length == MAX_ATTRIBUTE_LENGTH:
+                    # Only the unset default is raised, and only while TLS inventory is on, so a user's own events
+                    # with these names keep the normal limit. An explicit 255 can't be told apart from the default.
+                    if max_length == MAX_ATTRIBUTE_LENGTH and settings.tls_instrumentation.enabled:
                         max_length = EVENT_TYPE_MAX_ATTRIBUTE_LENGTH.get(name, max_length)
                 max_num_attrs = MAX_NUM_USER_ATTRIBUTES
             key, value = process_user_attribute(k, v, max_length=max_length)

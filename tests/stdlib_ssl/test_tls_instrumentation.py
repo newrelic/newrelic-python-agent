@@ -621,6 +621,15 @@ def test_lowered_max_attribute_value_is_respected(instrumented, monkeypatch):
     )
 
 
+def test_user_events_with_tls_names_keep_the_default_limit_when_disabled(instrumented, monkeypatch):
+    from newrelic.core.custom_event import create_custom_event
+
+    settings = instrumented.settings.app_settings
+    monkeypatch.setattr(settings.tls_instrumentation, "enabled", False)
+    event = create_custom_event("SSLPeerCertificate", {"principalName": "x" * 1000}, settings=settings)
+    assert len(event[1]["principalName"]) == 255
+
+
 @pytest.mark.parametrize("limit", [256, 300, 4094])
 def test_raised_max_attribute_value_is_not_overridden(instrumented, monkeypatch, limit):
     from newrelic.core.custom_event import create_custom_event

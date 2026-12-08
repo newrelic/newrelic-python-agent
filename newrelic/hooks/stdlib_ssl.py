@@ -262,7 +262,7 @@ def _der_chain(sslobj, leaf):
 
 
 def _compute_agent_hosts():
-    # Fallback for connections that don't use a context the agent built, such as an HTTPS proxy.
+    # Fallback for agent connections made without a context the agent built, which happens when ca_bundle_path fails to load.
     hosts = set()
     settings = global_settings()
     for value in (settings.host, settings.otlp_host, settings.infinite_tracing.trace_observer_host):
@@ -304,7 +304,6 @@ class _Inventory:
 
     def reset(self):
         # A forked child may inherit the lock held by a thread that no longer exists, so never reuse it.
-        self._pid = os.getpid()
         self._lock = threading.Lock()
         self._pending = []
         self._seen = {}
@@ -312,6 +311,8 @@ class _Inventory:
         self._hour_start = self.clock()
         self._thread = None
         self._logged = False
+        # Set last, so another thread in a forked child can't see the new pid while the inherited lock is current.
+        self._pid = os.getpid()
 
     def _check_fork(self):
         # uWSGI forks without running os.register_at_fork handlers, so detect a fork by pid like core/agent.py.

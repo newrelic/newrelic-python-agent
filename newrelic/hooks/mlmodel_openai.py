@@ -908,13 +908,13 @@ def _failed_response_kwargs(return_val, kwargs):
 
 def _record_responses_failure(*, transaction, linking_metadata, completion_id, kwargs, ft, request_timestamp):
     # A failed Response arrives as a normal return value rather than an exception, so raise the
-    # OpenAIError the SDK uses for other failures to give notice_error an active exception to capture.
+    # APIError the SDK uses for other failures to give notice_error an active exception to capture.
     try:
         error = kwargs.get("error")
         error = error if isinstance(error, dict) else {}
         try:
-            raise openai.OpenAIError
-        except openai.OpenAIError as exc:
+            raise openai.APIError(message=error.get("message") or "Response failed", request=None, body=error)
+        except openai.APIError as exc:
             _record_completion_error(
                 transaction=transaction,
                 linking_metadata=linking_metadata,

@@ -50,8 +50,8 @@ FAILED_RESPONSE_ID = "resp_nr_test_failed"
 FAILED_RESPONSE_MODEL = "gpt-5.1-2025-11-13"
 FAILED_ERROR_CODE = "server_error"
 FAILED_ERROR_MESSAGE = "The model failed to generate a response."
-# An in-band failure surfaces as a synthesized openai.OpenAIError, not the SDK's HTTP error types.
-FAILED_EXPECTED_ERROR = openai.OpenAIError
+# An in-band failure surfaces as a synthesized openai.APIError, not the SDK's HTTP error types.
+FAILED_EXPECTED_ERROR = openai.APIError
 
 # The openai SDK depends on a vendored httpx (imported as "httpx2" in recent versions); resolve it
 # from the SDK rather than importing httpx directly so this stays correct across SDK versions.

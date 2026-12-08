@@ -57,11 +57,15 @@ def assert_matches_expected(parsed_data, expected):
     """Compares only the metric names in `expected`, so each test must use its own instrument names.
 
     This is because Cumulative totals are re-exported on every collect, so they bleed into later tests.
+
+    Note: OpenTelemetry's metric names are case insensitive,
+    so this needs to be taken into account for comparisons.
     """
-    expected_metric_names = {item[0] for item in expected}
+    expected_lowercase = [(item[0].lower(), item[1], item[2]) for item in expected]
+    expected_metric_names = {item[0] for item in expected_lowercase}
     parsed_data = [item for item in parsed_data if item[0] in expected_metric_names]
-    assert all(item in parsed_data for item in expected), f"Expected: {expected}, Got: {parsed_data}"
-    assert all(item in expected for item in parsed_data), f"Expected: {expected}, Got: {parsed_data}"
+    assert all(item in parsed_data for item in expected_lowercase), f"Expected: {expected_lowercase}, Got: {parsed_data}"
+    assert all(item in expected_lowercase for item in parsed_data), f"Expected: {expected_lowercase}, Got: {parsed_data}"
 
 
 def assert_temporality(metric_events, expected):

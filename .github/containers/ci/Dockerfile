@@ -144,5 +144,5 @@ ENV UV_PYTHON_DOWNLOADS=never
 RUN uv tool install tox --with tox-uv-bare && \
     uv tool install ruff && \
     uv tool install pre-commit --with pre-commit-uv && \
-    uv tool install asv --with virtualenv && \
+    uv tool install --python=3.12 asv --with virtualenv && \
     uv clean

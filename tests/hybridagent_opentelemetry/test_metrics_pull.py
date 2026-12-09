@@ -20,6 +20,7 @@
 
 from opentelemetry.metrics import Observation
 from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
+from testing_support.validators.validate_log_events_outside_transaction import validate_log_events_outside_transaction
 
 
 @validate_otel_dimensional_metrics(
@@ -47,7 +48,15 @@ def test_observable_counter_float_values(meter_provider):
     meter.create_observable_counter(name="test_observable_counter_float_values", callbacks=[callback])
 
 
+_test_observable_counter_invalid_values_events = [
+    {"message": "Callback returned a non-finite value inf for instrument test_observable_counter_invalid_values, ignoring measurement.", "level": "WARNING"},
+    {"message": "Callback returned a non-finite value nan for instrument test_observable_counter_invalid_values, ignoring measurement.", "level": "WARNING"},
+]
+
 # The SDK drops non-finite values on an ObservableCounter, but keeps negative ones.
+# Also use this test to test that logs emitted by the OpenTelemetry SDK are
+# captured by New Relic.
+@validate_log_events_outside_transaction(_test_observable_counter_invalid_values_events)
 @validate_otel_dimensional_metrics(
     counter_expected=[
         ("test_observable_counter_invalid_values", 2, {}),
@@ -86,7 +95,15 @@ def test_observable_up_down_counter(meter_provider):
     )
 
 
+_test_observable_up_down_counter_invalid_values_events = [
+    {"message": "Callback returned a non-finite value inf for instrument test_observable_up_down_counter_invalid_values, ignoring measurement.", "level": "WARNING"},
+    {"message": "Callback returned a non-finite value nan for instrument test_observable_up_down_counter_invalid_values, ignoring measurement.", "level": "WARNING"},
+]
+
 # The SDK drops non-finite values on an ObservableUpDownCounter.
+# Also use this test to test that logs emitted by the OpenTelemetry SDK are
+# captured by New Relic.
+@validate_log_events_outside_transaction(_test_observable_up_down_counter_invalid_values_events)
 @validate_otel_dimensional_metrics(counter_expected=[("test_observable_up_down_counter_invalid_values", 2, {})])
 def test_observable_up_down_counter_invalid_values(meter_provider):
     def callback(options):
@@ -116,7 +133,15 @@ def test_observable_gauge(meter_provider):
     )
 
 
+_test_observable_gauge_invalid_values_events = [
+    {"message": "Callback returned a non-finite value inf for instrument test_observable_gauge_invalid_values, ignoring measurement.", "level": "WARNING"},
+    {"message": "Callback returned a non-finite value nan for instrument test_observable_gauge_invalid_values, ignoring measurement.", "level": "WARNING"},
+]
+
 # The SDK drops non-finite values on an ObservableGauge.
+# Also use this test to test that logs emitted by the OpenTelemetry SDK are
+# captured by New Relic.
+@validate_log_events_outside_transaction(_test_observable_gauge_invalid_values_events)
 @validate_otel_dimensional_metrics(gauge_expected=[("test_observable_gauge_invalid_values", 2, {})])
 def test_observable_gauge_invalid_values(meter_provider):
     def callback(options):

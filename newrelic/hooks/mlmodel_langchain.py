@@ -33,6 +33,10 @@ LANGCHAIN_VERSION = get_package_version("langchain")
 EXCEPTION_HANDLING_FAILURE_LOG_MESSAGE = "Exception occurred in langchain instrumentation: While reporting an exception in langchain, another exception occurred. Report this issue to New Relic Support.\n%s"
 RECORD_EVENTS_FAILURE_LOG_MESSAGE = "Exception occurred in langchain instrumentation: Failed to record LLM events. Report this issue to New Relic Support.\n%s"
 VECTORSTORE_CLASSES = {
+    "langchain_community.vectorstores.vikingdb": "VikingDB",
+    "langchain_community.vectorstores.jaguar": "Jaguar",
+    "langchain_community.vectorstores.falkordb_vector": "FalkorDBVector",
+    "langchain_community.graph_vectorstores.cassandra": "CassandraGraphVectorStore",
     "langchain_community.vectorstores.aerospike": "Aerospike",
     "langchain_community.vectorstores.alibabacloud_opensearch": "AlibabaCloudOpenSearch",
     "langchain_community.vectorstores.analyticdb": "AnalyticDB",
@@ -82,7 +86,7 @@ VECTORSTORE_CLASSES = {
     "langchain_community.vectorstores.milvus": "Milvus",
     "langchain_community.vectorstores.momento_vector_index": "MomentoVectorIndex",
     "langchain_community.vectorstores.mongodb_atlas": "MongoDBAtlasVectorSearch",
-    "langchain_community.vectorstores.myscale": "MyScale",
+    "langchain_community.vectorstores.myscale": ["MyScale", "MyScaleWithoutJSON"],
     "langchain_community.vectorstores.neo4j_vector": "Neo4jVector",
     "langchain_community.vectorstores.thirdai_neuraldb": ["NeuralDBClientVectorStore", "NeuralDBVectorStore"],
     "langchain_community.vectorstores.nucliadb": "NucliaDB",

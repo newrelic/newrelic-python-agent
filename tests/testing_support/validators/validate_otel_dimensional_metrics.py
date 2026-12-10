@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import importlib
 from contextlib import contextmanager
 
 from opentelemetry import metrics
@@ -104,13 +105,22 @@ def capture_otlp_metric_exports():
 
         return wrapped(*args, **kwargs)
 
+    exporter_class = importlib.import_module("opentelemetry.exporter.otlp.proto.http.metric_exporter").OTLPMetricExporter
+    original_export_batch = exporter_class._export_batch
+
     wrap_function_wrapper(
         "opentelemetry.exporter.otlp.proto.http.metric_exporter",
         "OTLPMetricExporter._export_batch",
         wrap_otlp_metric_exporter__export_batch,
     )
 
-    yield metric_events
+    try:
+        yield metric_events
+    finally:
+        # Restore the original method. Otherwise wrappers stack up across tests and
+        # every export has to bind its arguments through all of them, which gets
+        # progressively slower.
+        exporter_class._export_batch = original_export_batch
 
 
 def assert_counters_exported(meter_provider, metric_events, counter_expected):

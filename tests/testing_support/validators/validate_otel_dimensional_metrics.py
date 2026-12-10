@@ -62,7 +62,7 @@ def assert_matches_expected(parsed_data, expected):
     Note: OpenTelemetry's metric names are case insensitive,
     so this needs to be taken into account for comparisons.
     """
-    expected_lowercase = [(item[0].lower(), item[1], item[2]) for item in expected]
+    expected_lowercase = [(item[0].lower(), *item[1:]) for item in expected]
     expected_metric_names = {item[0] for item in expected_lowercase}
     parsed_data = [item for item in parsed_data if item[0] in expected_metric_names]
     assert all(item in parsed_data for item in expected_lowercase), f"Expected: {expected_lowercase}, Got: {parsed_data}"

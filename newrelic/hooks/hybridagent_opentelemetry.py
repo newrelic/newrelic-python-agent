@@ -457,7 +457,12 @@ def wrap_get_meter(wrapped, instance, args, kwargs):
         # is expected to be set up by the OpenTelemetry Agent
         # for library instrumentations/zero code implementations.
         from opentelemetry.metrics import set_meter_provider
-        from opentelemetry.sdk.metrics import MeterProvider
+        try:
+            from opentelemetry.sdk.metrics import MeterProvider
+        except ImportError:
+            _logger.warning("OpenTelemetry SDK metrics module not available. Disabling opentelemetry.metrics mode.")
+            settings.opentelemetry.metrics.enabled = False
+            return wrapped(*args, **kwargs)
 
         meter_provider = MeterProvider()
         set_meter_provider(meter_provider)

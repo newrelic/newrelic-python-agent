@@ -55,7 +55,7 @@ def test_model_methods_wrapped_in_function_trace(semi_supervised_model_name, run
 
 
 @pytest.fixture
-def run_semi_supervised_model():
+def run_semi_supervised_model(sklearn_version):
     def _run(semi_supervised_model_name):
         import sklearn.semi_supervised
         from sklearn.datasets import load_iris
@@ -65,7 +65,9 @@ def run_semi_supervised_model():
         x_train, x_test, y_train, y_test = train_test_split(X, y, stratify=y, random_state=0)
 
         if semi_supervised_model_name == "SelfTrainingClassifier":
-            kwargs = {"estimator": AdaBoostClassifier()}
+            # `estimator` replaced `base_estimator` in v1.6
+            estimator_kwarg = "base_estimator" if sklearn_version < (1, 6) else "estimator"
+            kwargs = {estimator_kwarg: AdaBoostClassifier()}
         else:
             kwargs = {}
         clf = getattr(sklearn.semi_supervised, semi_supervised_model_name)(**kwargs)

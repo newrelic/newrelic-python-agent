@@ -235,6 +235,10 @@ class TransactionTracerAttributesSettings(Settings):
     pass
 
 
+class TransactionTracerSqlMetadataCommentsSettings(Settings):
+    pass
+
+
 class ErrorCollectorSettings(Settings):
     @property
     def error_group_callback(self):
@@ -637,6 +641,7 @@ _settings.transaction_segments = TransactionSegmentSettings()
 _settings.transaction_segments.attributes = TransactionSegmentAttributesSettings()
 _settings.transaction_tracer = TransactionTracerSettings()
 _settings.transaction_tracer.attributes = TransactionTracerAttributesSettings()
+_settings.transaction_tracer.sql_metadata_comments = TransactionTracerSqlMetadataCommentsSettings()
 _settings.utilization = UtilizationSettings()
 
 
@@ -1059,6 +1064,9 @@ _settings.transaction_segments.attributes.include = _environ_as_set(
 _settings.transaction_tracer.enabled = True
 _settings.transaction_tracer.transaction_threshold = None
 _settings.transaction_tracer.record_sql = "obfuscated"
+_settings.transaction_tracer.sql_metadata_comments.enabled = _environ_as_bool(
+    "NEW_RELIC_TRANSACTION_TRACER_SQL_METADATA_COMMENTS_ENABLED", default=False
+)
 _settings.transaction_tracer.stack_trace_threshold = 0.5
 _settings.transaction_tracer.explain_enabled = True
 _settings.transaction_tracer.explain_threshold = 0.5

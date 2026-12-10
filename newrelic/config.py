@@ -588,6 +588,7 @@ def _process_configuration(section):
     _process_setting(section, "transaction_tracer.enabled", "getboolean", None)
     _process_setting(section, "transaction_tracer.transaction_threshold", "get", _map_transaction_threshold)
     _process_setting(section, "transaction_tracer.record_sql", "get", _map_record_sql)
+    _process_setting(section, "transaction_tracer.sql_metadata_comments.enabled", "getboolean", None)
     _process_setting(section, "transaction_tracer.stack_trace_threshold", "getfloat", None)
     _process_setting(section, "transaction_tracer.explain_enabled", "getboolean", None)
     _process_setting(section, "transaction_tracer.explain_threshold", "getfloat", None)

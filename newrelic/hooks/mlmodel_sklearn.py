@@ -536,6 +536,9 @@ def instrument_sklearn_linear_OMP_models(module):
 
 
 def instrument_sklearn_linear_passive_aggressive_models(module):
+    # These have been deprecated since v1.8 and removed in v1.10:
+    # https://scikit-learn.org/1.8/modules/generated/sklearn.linear_model.PassiveAggressiveClassifier.html
+    # https://scikit-learn.org/1.8/modules/generated/sklearn.linear_model.PassiveAggressiveRegressor.html
     model_classes = ("PassiveAggressiveClassifier", "PassiveAggressiveRegressor")
     _instrument_sklearn_models(module, model_classes)
 

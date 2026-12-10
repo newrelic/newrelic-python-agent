@@ -101,13 +101,13 @@ _test_vectorstore_modules_instrumented_ignored_classes = {
 # method are instrumented.  Prints out anything that is not
 # instrumented to identify when new vectorstores are added.
 def test_vectorstore_modules_instrumented():
-    from langchain_community import vectorstores
+    from langchain_core.vectorstores import VectorStore
 
-    vector_store_classes = tuple(vectorstores.__all__)
+    vector_store_classes = tuple(VectorStore.__subclasses__())
     uninstrumented_sync_classes = []
     uninstrumented_async_classes = []
-    for class_name in vector_store_classes:
-        class_ = getattr(vectorstores, class_name)
+    for class_ in vector_store_classes:
+        class_name = class_.__name__
         if (
             not hasattr(class_, "similarity_search")
             or class_name in _test_vectorstore_modules_instrumented_ignored_classes

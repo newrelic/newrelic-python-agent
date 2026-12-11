@@ -647,6 +647,7 @@ def _process_configuration(section):
     )
     _process_setting(section, "custom_insights_events.max_attribute_value", "getint", None)
     _process_setting(section, "ml_insights_events.enabled", "getboolean", None)
+    _process_setting(section, "tls_instrumentation.enabled", "getboolean", None)
     _process_setting(section, "launch_darkly_integration.enabled", "getboolean", None)
     _process_setting(section, "distributed_tracing.enabled", "getboolean", None)
     _process_setting(section, "distributed_tracing.exclude_newrelic_header", "getboolean", None)
@@ -3412,6 +3413,8 @@ def _process_module_builtin_defaults():
         "newrelic.hooks.database_postgresql",
         "instrument_postgresql_interface_proboscis_dbapi2",
     )
+
+    _process_module_definition("ssl", "newrelic.hooks.stdlib_ssl", "instrument_ssl")
 
     _process_module_definition("sqlite3", "newrelic.hooks.database_sqlite", "instrument_sqlite3")
     _process_module_definition("sqlite3.dbapi2", "newrelic.hooks.database_sqlite", "instrument_sqlite3_dbapi2")

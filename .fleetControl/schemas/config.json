@@ -833,6 +833,10 @@
       "default": true,
       "description": "A thread profiling session can be scheduled via the UI when this option is enabled. The thread profiler will periodically capture a snapshot of the call stack for each active thread in the application to construct a statistically representative call tree. For more details on the thread profiler tool, see https://docs.newrelic.com/docs/apm/apm-ui-pages/events/thread-profiler-tool/"
     },
+    "tls_instrumentation.enabled": {
+      "type": "boolean",
+      "default": false
+    },
     "transaction_events.attributes.enabled": {
       "type": "boolean",
       "default": true

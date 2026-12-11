@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import importlib
 from contextlib import contextmanager
 
 from opentelemetry import metrics
@@ -61,7 +62,7 @@ def assert_matches_expected(parsed_data, expected):
     Note: OpenTelemetry's metric names are case insensitive,
     so this needs to be taken into account for comparisons.
     """
-    expected_lowercase = [(item[0].lower(), item[1], item[2]) for item in expected]
+    expected_lowercase = [(item[0].lower(), *item[1:]) for item in expected]
     expected_metric_names = {item[0] for item in expected_lowercase}
     parsed_data = [item for item in parsed_data if item[0] in expected_metric_names]
     assert all(item in parsed_data for item in expected_lowercase), f"Expected: {expected_lowercase}, Got: {parsed_data}"
@@ -104,13 +105,22 @@ def capture_otlp_metric_exports():
 
         return wrapped(*args, **kwargs)
 
+    exporter_class = importlib.import_module("opentelemetry.exporter.otlp.proto.http.metric_exporter").OTLPMetricExporter
+    original_export_batch = exporter_class._export_batch
+
     wrap_function_wrapper(
         "opentelemetry.exporter.otlp.proto.http.metric_exporter",
         "OTLPMetricExporter._export_batch",
         wrap_otlp_metric_exporter__export_batch,
     )
 
-    yield metric_events
+    try:
+        yield metric_events
+    finally:
+        # Restore the original method. Otherwise wrappers stack up across tests and
+        # every export has to bind its arguments through all of them, which gets
+        # progressively slower.
+        exporter_class._export_batch = original_export_batch
 
 
 def assert_counters_exported(meter_provider, metric_events, counter_expected):

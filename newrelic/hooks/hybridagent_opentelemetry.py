@@ -442,16 +442,45 @@ def wrap_get_meter_provider(wrapped, instance, args, kwargs):
     return meter_provider
 
 
-def instrument_MeterProvider(module):
-    if hasattr(module, "MeterProvider"):
-        wrap_function_wrapper(module, "MeterProvider.__init__", wrap_MeterProvider)
+def wrap_get_meter(wrapped, instance, args, kwargs):
+    application = application_instance()
+    settings = application.settings or global_settings()
+
+    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+        return wrapped(*args, **kwargs)
+
+    bound_args = bind_args(wrapped, args, kwargs)
+    meter_provider = bound_args.get("meter_provider")
+
+    if not meter_provider:
+        # This accounts for a scenario where the meter_provider
+        # is expected to be set up by the OpenTelemetry Agent
+        # for library instrumentations/zero code implementations.
+        from opentelemetry.metrics import set_meter_provider
+        try:
+            from opentelemetry.sdk.metrics import MeterProvider
+        except ImportError:
+            _logger.warning("OpenTelemetry SDK metrics module not available. Disabling opentelemetry.metrics mode.")
+            settings.opentelemetry.metrics.enabled = False
+            return wrapped(*args, **kwargs)
+
+        meter_provider = MeterProvider()
+        set_meter_provider(meter_provider)
+        bound_args["meter_provider"] = meter_provider
+
+    meter = wrapped(**bound_args)
+    return meter
 
 
 def wrap_requests_transport_request(wrapped, instance, args, kwargs):
     application = application_instance()
     settings = application.settings or global_settings()
 
-    if settings and not ((settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled) or settings.audit_log_file):
+    if (
+        not settings
+        or not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled)
+        or not settings.audit_log_file
+    ):
         return wrapped(*args, **kwargs)
 
     # Manually print the required information to the audit log.
@@ -538,12 +567,20 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
     return result
 
 
+def instrument_MeterProvider(module):
+    if hasattr(module, "MeterProvider"):
+        wrap_function_wrapper(module, "MeterProvider.__init__", wrap_MeterProvider)
+
+
 def instrument_meter_api(module):
     if hasattr(module, "set_meter_provider"):
         wrap_function_wrapper(module, "set_meter_provider", wrap_set_meter_provider)
 
     if hasattr(module, "get_meter_provider"):
         wrap_function_wrapper(module, "get_meter_provider", wrap_get_meter_provider)
+
+    if hasattr(module, "get_meter"):
+        wrap_function_wrapper(module, "get_meter", wrap_get_meter)
 
 
 def instrument_requests_transport(module):

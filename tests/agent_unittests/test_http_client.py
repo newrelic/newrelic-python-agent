@@ -39,6 +39,8 @@ from newrelic.core.stats_engine import CustomMetrics
 from newrelic.network.exceptions import NetworkInterfaceException
 from newrelic.packages.urllib3.util import Url
 
+CERT_BUNDLE_METRIC = "Supportability/Python/Certificate/BundleRequired"
+
 
 def echo_full_request(self):
     self.server.connections.append(self.connection)
@@ -65,6 +67,40 @@ def decode_payload(data):
     payload = json.loads(data)
     payload[2] = bytes.fromhex(payload[2])  # Convert body back to bytes
     return payload
+
+
+@pytest.fixture
+def set_system_cert_paths(monkeypatch):
+    """Point the system default cafile/capath at the given paths."""
+    # On Windows, load_default_certs() always loads the Windows cert stores on top of the
+    # OpenSSL defaults. Disable them so only the given paths provide trusted certs.
+    monkeypatch.setattr(ssl.SSLContext, "_windows_cert_stores", (), raising=False)
+
+    def _set_system_cert_paths(cafile, capath=None):
+        monkeypatch.setenv("SSL_CERT_FILE", str(cafile))
+        if capath:
+            monkeypatch.setenv("SSL_CERT_DIR", str(capath))
+        else:
+            monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+
+    return _set_system_cert_paths
+
+
+@pytest.fixture
+def count_trust_loads(monkeypatch):
+    """Record every call that parses certs into an SSLContext."""
+    calls = []
+
+    for name in ("load_default_certs", "load_verify_locations"):
+        original = getattr(ssl.SSLContext, name)
+
+        def _count_trust_loads(self, *args, _original=original, **kwargs):
+            calls.append(self)
+            return _original(self, *args, **kwargs)
+
+        monkeypatch.setattr(ssl.SSLContext, name, _count_trust_loads)
+
+    return calls
 
 
 class InsecureServer(MockExternalHTTPServer):
@@ -324,41 +360,80 @@ def test_cert_path(server):
 
 @pytest.mark.parametrize("system_certs_available", (True, False))
 def test_default_cert_path(monkeypatch, system_certs_available):
-    if system_certs_available:
-        cert_file = "foo"
-        ca_path = "/usr/certs"
-        system_certs = [{"issuer": "Test CA"}]  # Poorly faked certs
-    else:
-        cert_file = None
-        ca_path = None
-        system_certs = []
-
     class DefaultVerifyPaths:
-        cafile = cert_file
-        capath = ca_path
+        cafile = None
+        capath = None
 
         def __init__(self, *args, **kwargs):
             pass
 
-    def get_ca_certs(purpose=None):
-        return system_certs
-
-    monkeypatch.setattr(ssl, "DefaultVerifyPaths", DefaultVerifyPaths)  # Bypass OpenSSL default certs
-    if sys.platform == "win32":
-        monkeypatch.setattr(ssl.SSLContext, "get_ca_certs", get_ca_certs)  # Bypass Windows default certs
+    monkeypatch.setattr(ssl, "DefaultVerifyPaths", DefaultVerifyPaths)  # No default capath files
+    monkeypatch.setattr(ssl.SSLContext, "load_default_certs", lambda self, *a, **k: None)  # Bypass system certs
+    monkeypatch.setattr(ssl.SSLContext, "cert_store_stats", lambda self: {"x509": 1 if system_certs_available else 0})
 
     internal_metrics = CustomMetrics()
     with InternalTraceContext(internal_metrics):
         client = HttpClient("localhost", ca_bundle_path=None)
 
-    internal_metrics = dict(internal_metrics.metrics())
-    cert_metric = "Supportability/Python/Certificate/BundleRequired"
+    context = client._connection_kwargs["ssl_context"]
+    assert "ca_certs" not in client._connection_kwargs
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+
+    metrics = dict(internal_metrics.metrics())
     if system_certs_available:
-        assert "ca_certs" not in client._connection_kwargs
-        assert cert_metric not in internal_metrics
+        assert CERT_BUNDLE_METRIC not in metrics
     else:
-        assert client._connection_kwargs["ca_certs"] == certs.where()
-        assert internal_metrics[cert_metric][-3:-1] == [1, 1]
+        assert metrics[CERT_BUNDLE_METRIC][-3:-1] == [1, 1]
+
+
+def test_invalid_system_certificate_location_fallback(set_system_cert_paths, tmp_path):
+    set_system_cert_paths(tmp_path / "missing.pem", tmp_path / "missing_dir")
+
+    internal_metrics = CustomMetrics()
+    with InternalTraceContext(internal_metrics):
+        client = HttpClient("localhost")
+
+    context = client._connection_kwargs["ssl_context"]
+    assert "ca_certs" not in client._connection_kwargs
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    assert context.cert_store_stats()["x509"] > 0
+    assert CERT_BUNDLE_METRIC in dict(internal_metrics.metrics())
+
+
+@pytest.mark.parametrize("certificate_method", ("system_certs", "ca_bundle_file", "ca_bundle_dir"))
+def test_ssl_context_reused_across_reconnect(
+    server, set_system_cert_paths, count_trust_loads, tmp_path, certificate_method
+):
+    """
+    Test that trusted certs are loaded once into a single SSL context that is reused across reconnects.
+    Behavior described in https://github.com/newrelic/newrelic-python-agent/issues/1834
+    """
+    kwargs = {"disable_certificate_validation": True}
+    if certificate_method == "system_certs":
+        set_system_cert_paths(CERT_PATH, CERT_PATH.parent)
+    elif certificate_method == "ca_bundle_file":
+        kwargs["ca_bundle_path"] = CERT_PATH
+    elif certificate_method == "ca_bundle_dir":
+        kwargs["ca_bundle_path"] = CERT_PATH.parent
+    else:
+        raise NotImplementedError
+
+    with HttpClient("localhost", server.port, **kwargs) as client:
+        context = client._connection_kwargs["ssl_context"]
+        assert "ca_certs" not in client._connection_kwargs
+        assert "ca_cert_dir" not in client._connection_kwargs
+        loads_at_init = len(count_trust_loads)
+        assert loads_at_init >= 1
+
+        assert client.send_request()[0] == 200
+        client.close_connection()
+        assert client._connection_attr is None
+
+        assert client.send_request()[0] == 200
+        assert client._connection_kwargs["ssl_context"] is context
+        assert len(count_trust_loads) == loads_at_init
 
 
 @pytest.mark.parametrize("auth", ((None, None), ("username", None), ("username", "password")))

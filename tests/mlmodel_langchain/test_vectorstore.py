@@ -98,16 +98,20 @@ _test_vectorstore_modules_instrumented_ignored_classes = {
 
 
 # Test to check if all classes containing "similarity_search"
-# method are instrumented.  Prints out anything that is not
-# instrumented to identify when new vectorstores are added.
+# method are instrumented exactly once.  Prints out anything that is
+# instrumented incorrectly to identify when new vectorstores are added or moved.
 def test_vectorstore_modules_instrumented():
-    from langchain_community import vectorstores
+    # Import InMemoryVectorStore from community module to ensure it isn't double wrapped
+    from langchain_community.vectorstores.inmemory import InMemoryVectorStore
+    from langchain_core.vectorstores import VectorStore
 
-    vector_store_classes = tuple(vectorstores.__all__)
+    vector_store_classes = tuple(VectorStore.__subclasses__())
     uninstrumented_sync_classes = []
     uninstrumented_async_classes = []
-    for class_name in vector_store_classes:
-        class_ = getattr(vectorstores, class_name)
+    double_wrapped_sync_classes = []
+    double_wrapped_async_classes = []
+    for class_ in vector_store_classes:
+        class_name = class_.__name__
         if (
             not hasattr(class_, "similarity_search")
             or class_name in _test_vectorstore_modules_instrumented_ignored_classes
@@ -116,13 +120,23 @@ def test_vectorstore_modules_instrumented():
             # also be found, so separate logic is not necessary to check this.
             continue
 
-        if not hasattr(class_.similarity_search, "__wrapped__"):
+        sync_method = class_.similarity_search
+        async_method = class_.asimilarity_search
+
+        if not hasattr(sync_method, "__wrapped__"):
             uninstrumented_sync_classes.append(class_name)
-        if not hasattr(class_.asimilarity_search, "__wrapped__"):
+        elif hasattr(sync_method.__wrapped__, "_nr_wrapper"):
+            double_wrapped_sync_classes.append(class_name)
+
+        if not hasattr(async_method, "__wrapped__"):
             uninstrumented_async_classes.append(class_name)
+        elif hasattr(async_method.__wrapped__, "_nr_wrapper"):
+            double_wrapped_async_classes.append(class_name)
 
     assert not uninstrumented_sync_classes, f"Uninstrumented sync classes found: {uninstrumented_sync_classes!s}"
     assert not uninstrumented_async_classes, f"Uninstrumented async classes found: {uninstrumented_async_classes!s}"
+    assert not double_wrapped_sync_classes, f"Double wrapped sync classes found: {double_wrapped_sync_classes!s}"
+    assert not double_wrapped_async_classes, f"Double wrapped async classes found: {double_wrapped_async_classes!s}"
 
 
 @reset_core_stats_engine()

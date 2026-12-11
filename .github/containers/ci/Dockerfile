@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 ARG TARGETPLATFORM
 
 # Install OS packages
@@ -123,13 +123,13 @@ ENV UV_LINK_MODE="copy"
 
 # Install CPython and PyPy versions
 RUN uv python install -f \
-        cp3.14 cp3.13 cp3.12 cp3.11 cp3.10 \
-        pp3.11.15 pp3.10 \
-        cp3.14t && \
+        cp3.15 cp3.14 cp3.13 cp3.12 cp3.11 cp3.10 \
+        pp3.12 pp3.11 \
+        cp3.15t cp3.14t && \
     uv clean
 
-# Set default Python version to CPython 3.13
-RUN uv python install -f --default cp3.13
+# Set default Python version to CPython 3.14
+RUN uv python install -f --default cp3.14
 
 # Add shim for pip to use 'uv pip'
 COPY --chmod=0775 <<EOF "${UV_PYTHON_BIN_DIR}/pip"
@@ -144,5 +144,5 @@ ENV UV_PYTHON_DOWNLOADS=never
 RUN uv tool install tox --with tox-uv-bare && \
     uv tool install ruff && \
     uv tool install pre-commit --with pre-commit-uv && \
-    uv tool install asv --with virtualenv && \
+    uv tool install --python=3.12 asv --with virtualenv && \
     uv clean

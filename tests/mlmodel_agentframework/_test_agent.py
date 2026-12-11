@@ -30,9 +30,12 @@ def build_agent(client):
 
 
 @pytest.fixture(params=[False, True], ids=["ResponseStandard", "ResponseStreaming"])
-def exercise_agent(loop, request):
-    is_streaming = request.param
+def is_streaming(request):
+    return request.param
 
+
+@pytest.fixture
+def exercise_agent(loop, is_streaming):
     def _exercise_agent(agent, prompt):
         async def _exercise():
             if is_streaming:

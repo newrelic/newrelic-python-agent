@@ -17,27 +17,18 @@ from pathlib import Path
 
 from opentelemetry import metrics
 from opentelemetry.sdk.metrics import MeterProvider
+from testing_support.fixtures import override_application_settings
 
 from newrelic.api.application import application_instance
 
-from testing_support.fixtures import override_application_settings
 
-
-@override_application_settings(
-    {
-        "audit_log_file": tempfile.NamedTemporaryFile().name,
-    }
-)
+@override_application_settings({"audit_log_file": tempfile.NamedTemporaryFile().name})
 def test_audit_logging():
     provider = MeterProvider()
     metrics.set_meter_provider(provider)
 
     meter = provider.get_meter("test_meter")
-    counter = meter.create_counter(
-        name="test_counter",
-        description="A test counter",
-        unit="1",
-    )
+    counter = meter.create_counter(name="test_counter", description="A test counter", unit="1")
     counter.add(2)
     counter.add(4, {"attribute_key": "attribute_value"})
     counter.add(3)
@@ -48,4 +39,4 @@ def test_audit_logging():
     audit_log_path = Path(application_instance().settings.audit_log_file)
 
     with audit_log_path.open("rb") as f:
-        assert b'v1/metrics' in f.read()
+        assert b"v1/metrics" in f.read()

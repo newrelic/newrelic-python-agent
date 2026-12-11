@@ -69,6 +69,30 @@ RESPONSES = {
             },
         },
     ],
+    "Cached prompt test.": [
+        {"content-type": "application/json", "x-envoy-upstream-service-time": "1200"},
+        200,
+        {
+            "id": "msg_bdrk_cached_01",
+            "container": None,
+            "content": [{"citations": None, "text": "Cached reply.", "type": "text"}],
+            "model": "claude-sonnet-4-5-20250929",
+            "role": "assistant",
+            "stop_reason": "end_turn",
+            "stop_sequence": None,
+            "type": "message",
+            "usage": {
+                "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 13},
+                "cache_creation_input_tokens": 13,
+                "cache_read_input_tokens": 1900,
+                "inference_geo": None,
+                "input_tokens": 41,
+                "output_tokens": 123,
+                "server_tool_use": None,
+                "service_tier": None,
+            },
+        },
+    ],
     "Invalid API key.": [
         {"content-type": "application/json", "x-envoy-upstream-service-time": "5"},
         400,
@@ -87,6 +111,9 @@ RESPONSES = {
         },
     ],
 }
+
+RESPONSES["Cached prompt partial delta test."] = RESPONSES["Cached prompt test."]
+RESPONSES["Cached prompt output only delta test."] = RESPONSES["Cached prompt test."]
 
 STREAMED_RESPONSES = {
     "How many letters are in the word Python?": [
@@ -129,6 +156,42 @@ STREAMED_RESPONSES = {
             'event: content_block_stop\ndata: {"index": 0, "type": "content_block_stop"}\n\n',
             'event: message_delta\ndata: {"delta": {"container": null, "stop_reason": "end_turn", "stop_sequence": null}, "type": "message_delta", "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 14, "output_tokens": 76, "server_tool_use": null}}\n\n',
             'event: message_stop\ndata: {"type": "message_stop", "amazon-bedrock-invocationMetrics": {"inputTokenCount": 14, "outputTokenCount": 75, "invocationLatency": 2140, "firstByteLatency": 1360}}\n\n',
+        ],
+    ],
+    "Cached prompt test.": [
+        {"content-type": "text/event-stream; charset=utf-8", "x-envoy-upstream-service-time": "70"},
+        200,
+        [
+            'event: message_start\ndata: {"message": {"id": "msg_bdrk_cached_01", "container": null, "content": [], "model": "claude-sonnet-4-5-20250929", "role": "assistant", "stop_reason": null, "stop_sequence": null, "type": "message", "usage": {"cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 13}, "cache_creation_input_tokens": 13, "cache_read_input_tokens": 1900, "inference_geo": null, "input_tokens": 41, "output_tokens": 1, "server_tool_use": null, "service_tier": null}}, "type": "message_start"}\n\n',
+            'event: content_block_start\ndata: {"content_block": {"citations": null, "text": "", "type": "text"}, "index": 0, "type": "content_block_start"}\n\n',
+            'event: content_block_delta\ndata: {"delta": {"text": "Cached reply.", "type": "text_delta"}, "index": 0, "type": "content_block_delta"}\n\n',
+            'event: content_block_stop\ndata: {"index": 0, "type": "content_block_stop"}\n\n',
+            'event: message_delta\ndata: {"delta": {"container": null, "stop_reason": "end_turn", "stop_sequence": null}, "type": "message_delta", "usage": {"cache_creation_input_tokens": 13, "cache_read_input_tokens": 1900, "input_tokens": 41, "output_tokens": 123, "server_tool_use": null}}\n\n',
+            'event: message_stop\ndata: {"type": "message_stop"}\n\n',
+        ],
+    ],
+    "Cached prompt partial delta test.": [
+        {"content-type": "text/event-stream; charset=utf-8", "x-envoy-upstream-service-time": "70"},
+        200,
+        [
+            'event: message_start\ndata: {"message": {"id": "msg_bdrk_cached_01", "container": null, "content": [], "model": "claude-sonnet-4-5-20250929", "role": "assistant", "stop_reason": null, "stop_sequence": null, "type": "message", "usage": {"cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 13}, "cache_creation_input_tokens": 13, "cache_read_input_tokens": 1900, "inference_geo": null, "input_tokens": 41, "output_tokens": 1, "server_tool_use": null, "service_tier": null}}, "type": "message_start"}\n\n',
+            'event: content_block_start\ndata: {"content_block": {"citations": null, "text": "", "type": "text"}, "index": 0, "type": "content_block_start"}\n\n',
+            'event: content_block_delta\ndata: {"delta": {"text": "Cached reply.", "type": "text_delta"}, "index": 0, "type": "content_block_delta"}\n\n',
+            'event: content_block_stop\ndata: {"index": 0, "type": "content_block_stop"}\n\n',
+            'event: message_delta\ndata: {"delta": {"container": null, "stop_reason": "end_turn", "stop_sequence": null}, "type": "message_delta", "usage": {"input_tokens": 41, "output_tokens": 123}}\n\n',
+            'event: message_stop\ndata: {"type": "message_stop"}\n\n',
+        ],
+    ],
+    "Cached prompt output only delta test.": [
+        {"content-type": "text/event-stream; charset=utf-8", "x-envoy-upstream-service-time": "70"},
+        200,
+        [
+            'event: message_start\ndata: {"message": {"id": "msg_bdrk_cached_01", "container": null, "content": [], "model": "claude-sonnet-4-5-20250929", "role": "assistant", "stop_reason": null, "stop_sequence": null, "type": "message", "usage": {"cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 13}, "cache_creation_input_tokens": 13, "cache_read_input_tokens": 1900, "inference_geo": null, "input_tokens": 41, "output_tokens": 1, "server_tool_use": null, "service_tier": null}}, "type": "message_start"}\n\n',
+            'event: content_block_start\ndata: {"content_block": {"citations": null, "text": "", "type": "text"}, "index": 0, "type": "content_block_start"}\n\n',
+            'event: content_block_delta\ndata: {"delta": {"text": "Cached reply.", "type": "text_delta"}, "index": 0, "type": "content_block_delta"}\n\n',
+            'event: content_block_stop\ndata: {"index": 0, "type": "content_block_stop"}\n\n',
+            'event: message_delta\ndata: {"delta": {"container": null, "stop_reason": "end_turn", "stop_sequence": null}, "type": "message_delta", "usage": {"output_tokens": 123}}\n\n',
+            'event: message_stop\ndata: {"type": "message_stop"}\n\n',
         ],
     ],
     "Invalid API key.": [

@@ -95,6 +95,23 @@ def _extract_exception_message(exc):
         return str(exc)
 
 
+_INPUT_TOKEN_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+
+
+def _sum_input_tokens(input_token_counts):
+    """Return the total Anthropic prompt tokens, or None if no input token field was reported."""
+    if all(count is None for count in input_token_counts.values()):
+        return None
+    return sum(count or 0 for count in input_token_counts.values())
+
+
+def _total_input_tokens(usage):
+    """Return total Anthropic prompt tokens including cache creation and cache read tokens."""
+    if not usage:
+        return None
+    return _sum_input_tokens({field: getattr(usage, field, None) for field in _INPUT_TOKEN_FIELDS})
+
+
 def _parsed_response(return_val):
     # Convert any unparsed APIResponse objects to Message objects for instrumentation capture.
     if hasattr(return_val, "parse") and not hasattr(return_val, "usage"):
@@ -202,7 +219,7 @@ def wrap_messages_create_sync(wrapped, instance, args, kwargs):
         response_id=getattr(response, "id", None),
         response_model=getattr(response, "model", None),
         stop_reason=getattr(response, "stop_reason", None),
-        input_tokens=getattr(usage, "input_tokens", None) if usage else None,
+        input_tokens=_total_input_tokens(usage),
         output_tokens=getattr(usage, "output_tokens", None) if usage else None,
         response_content=getattr(response, "content", None),
         request_timestamp=request_timestamp,
@@ -290,7 +307,7 @@ async def wrap_messages_create_async(wrapped, instance, args, kwargs):
         response_id=getattr(response, "id", None),
         response_model=getattr(response, "model", None),
         stop_reason=getattr(response, "stop_reason", None),
-        input_tokens=getattr(usage, "input_tokens", None) if usage else None,
+        input_tokens=_total_input_tokens(usage),
         output_tokens=getattr(usage, "output_tokens", None) if usage else None,
         response_content=getattr(response, "content", None),
         request_timestamp=request_timestamp,
@@ -329,7 +346,7 @@ def _handle_streaming_create_success(
             # Reconstruct response data from accumulated raw SSE events
             response_id = None
             response_model = None
-            input_tokens = None
+            input_token_counts = dict.fromkeys(_INPUT_TOKEN_FIELDS)
             output_tokens = None
             stop_reason = None
             text_parts = []
@@ -341,7 +358,7 @@ def _handle_streaming_create_success(
                     response_id = getattr(msg, "id", None)
                     response_model = getattr(msg, "model", None)
                     usage = getattr(msg, "usage", None)
-                    input_tokens = getattr(usage, "input_tokens", None)
+                    input_token_counts = {field: getattr(usage, field, None) for field in _INPUT_TOKEN_FIELDS}
                 elif chunk_type == "content_block_delta":
                     delta = getattr(chunk, "delta", None)
                     if getattr(delta, "type", None) == "text_delta":
@@ -350,6 +367,12 @@ def _handle_streaming_create_success(
                     delta = getattr(chunk, "delta", None)
                     stop_reason = getattr(delta, "stop_reason", None)
                     usage = getattr(chunk, "usage", None)
+                    # message_delta usage counts are cumulative, but each field may be omitted,
+                    # in which case the message_start value must be kept.
+                    for field in _INPUT_TOKEN_FIELDS:
+                        count = getattr(usage, field, None)
+                        if count is not None:
+                            input_token_counts[field] = count
                     output_tokens = getattr(usage, "output_tokens", None)
 
             # Pass the accumulated text directly; create_chat_completion_message_event handles strings.
@@ -364,7 +387,7 @@ def _handle_streaming_create_success(
                 response_id=response_id,
                 response_model=response_model,
                 stop_reason=stop_reason,
-                input_tokens=input_tokens,
+                input_tokens=_sum_input_tokens(input_token_counts),
                 output_tokens=output_tokens,
                 response_content=response_content,
                 request_timestamp=request_timestamp,
@@ -823,7 +846,7 @@ class NRMessageStreamManager(ObjectProxy):
                         response_id=getattr(snapshot, "id", None),
                         response_model=getattr(snapshot, "model", None),
                         stop_reason=getattr(snapshot, "stop_reason", None),
-                        input_tokens=getattr(usage, "input_tokens", None) if usage else None,
+                        input_tokens=_total_input_tokens(usage),
                         output_tokens=getattr(usage, "output_tokens", None) if usage else None,
                         response_content=response_content,
                         request_timestamp=self._nr_request_timestamp,
@@ -918,7 +941,7 @@ class NRAsyncMessageStreamManager(ObjectProxy):
                         response_id=getattr(snapshot, "id", None),
                         response_model=getattr(snapshot, "model", None),
                         stop_reason=getattr(snapshot, "stop_reason", None),
-                        input_tokens=getattr(usage, "input_tokens", None) if usage else None,
+                        input_tokens=_total_input_tokens(usage),
                         output_tokens=getattr(usage, "output_tokens", None) if usage else None,
                         response_content=response_content,
                         request_timestamp=self._nr_request_timestamp,
@@ -984,7 +1007,7 @@ def _handle_stream_manager_success(manager):
                     response_id=getattr(snapshot, "id", None),
                     response_model=getattr(snapshot, "model", None),
                     stop_reason=getattr(snapshot, "stop_reason", None),
-                    input_tokens=getattr(usage, "input_tokens", None) if usage else None,
+                    input_tokens=_total_input_tokens(usage),
                     output_tokens=getattr(usage, "output_tokens", None) if usage else None,
                     response_content=response_content,
                     request_timestamp=manager._nr_request_timestamp,

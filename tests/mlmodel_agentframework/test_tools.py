@@ -29,7 +29,7 @@ from newrelic.api.background_task import background_task
 from newrelic.api.llm_custom_attributes import WithLlmCustomAttributes
 from newrelic.common.object_names import callable_name
 
-from ._test_agent import AGENT_NAME, PROMPT, agent_recorded_event, build_agent
+from ._test_agent import AGENT_NAME, PROMPT, agent_recorded_event, build_agent, exercise_agent, is_streaming
 from ._test_tools import (
     TOOL_NAME,
     get_capital_error,

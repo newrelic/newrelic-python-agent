@@ -397,11 +397,14 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
 
 
 def _record_metrics_supportability_metric(name, value=None, prefix="Supportability/Metrics/Python/OpenTelemetryBridge"):
-    application = application_instance()
-    settings = application.settings or global_settings()
+    try:
+        application = application_instance()
+        settings = application.settings or global_settings()
 
-    if settings and settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled:
-        record_opentelemetry_supportability_metric(f"{prefix}/{name}", value)
+        if settings and settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled:
+            record_opentelemetry_supportability_metric(f"{prefix}/{name}", value)
+    except Exception:
+        _logger.debug("Failed to record OpenTelemetry supportability metric %s/%s.", prefix, name, exc_info=True)
 
 
 def wrap_get_meter(wrapped, instance, args, kwargs):
@@ -469,46 +472,17 @@ def wrap_OTLPHTTPClient_export(wrapped, instance, args, kwargs):
     if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
         return wrapped(*args, **kwargs)
 
+    # Only instrument metrics export requests
+    if instance._kind != "metrics":
+        return wrapped(*args, **kwargs)
+
     # Bytes sent to the endpoint: the uncompressed serialized payload. The
     # transport only sees the compressed body, so tag it with the size to
     # allow retries (which happen inside this call) to be counted too.
-    bound_args = bind_args(wrapped, args, kwargs)
-    payload = bound_args.get("data")
-    payload_byte_count = len(payload) if isinstance(payload, (bytes, bytearray)) else 0
-    if payload_byte_count:
-        _record_metrics_supportability_metric(
-            "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP/Metrics"
-        )
-        _record_metrics_supportability_metric(
-            "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP"
-        )
-        transport = getattr(instance, "_transport", None)
-        if transport is not None:
-            transport._nr_payload_bytes = payload_byte_count
-
-    result = wrapped(*args, **kwargs)
-
-    if result and result.success:
-        _record_metrics_supportability_metric(f"export/success")
-    elif result and not result.success:
-        _record_metrics_supportability_metric(f"export/failure")
-
-    return result
-
-
-def wrap_RequestsHTTPTransport_request(wrapped, instance, args, kwargs):
-    application = application_instance()
-    settings = application.settings or global_settings()
-
-    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
-        return wrapped(*args, **kwargs)
-
-    # Check to see if the instance of this transport has been "tagged"
-    # with "_nr_export"--if so, this means that this is a retry.
-    if hasattr(instance, "_nr_export"):
-        _record_metrics_supportability_metric("export/retry")
-        # A retry resends the payload, so it counts towards the bytes sent.
-        payload_byte_count = getattr(instance, "_nr_payload_bytes", 0)
+    try:
+        bound_args = bind_args(wrapped, args, kwargs)
+        payload = bound_args.get("data")
+        payload_byte_count = len(payload) if isinstance(payload, (bytes, bytearray)) else 0
         if payload_byte_count:
             _record_metrics_supportability_metric(
                 "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP/Metrics"
@@ -516,6 +490,52 @@ def wrap_RequestsHTTPTransport_request(wrapped, instance, args, kwargs):
             _record_metrics_supportability_metric(
                 "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP"
             )
+            transport = getattr(instance, "_transport", None)
+            if transport is not None:
+                transport._nr_payload_bytes = payload_byte_count
+    except Exception:
+        _logger.debug("Failed to record OTLP metrics export payload size.", exc_info=True)
+
+    result = wrapped(*args, **kwargs)
+
+    try:
+        if result and result.success:
+            _record_metrics_supportability_metric("export/success")
+        elif result and not result.success:
+            _record_metrics_supportability_metric("export/failure")
+    except Exception:
+        _logger.debug("Failed to record OTLP metrics export result.", exc_info=True)
+
+    return result
+
+
+def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
+    try:
+        application = application_instance()
+        settings = application.settings or global_settings()
+    except Exception:
+        _logger.debug("Failed to look up settings for OTLP transport request.", exc_info=True)
+        return wrapped(*args, **kwargs)
+
+    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+        return wrapped(*args, **kwargs)
+
+    # Check to see if the instance of this transport has been "tagged"
+    # with "_nr_export"--if so, this means that this is a retry.
+    try:
+        if hasattr(instance, "_nr_export"):
+            _record_metrics_supportability_metric("export/retry")
+            # A retry resends the payload, so it counts towards the bytes sent.
+            payload_byte_count = getattr(instance, "_nr_payload_bytes", 0)
+            if payload_byte_count:
+                _record_metrics_supportability_metric(
+                    "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP/Metrics"
+                )
+                _record_metrics_supportability_metric(
+                    "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP"
+                )
+    except Exception:
+        _logger.debug("Failed to record OTLP metrics export retry.", exc_info=True)
 
     # Only gather the request details if recording audit logs
     audit_log_path = settings.audit_log_file if settings else None
@@ -531,82 +551,90 @@ def wrap_RequestsHTTPTransport_request(wrapped, instance, args, kwargs):
         except Exception:
             audit_log_id = None
 
-        bound_args = bind_args(wrapped, args, kwargs)
-        url = bound_args.get("url")
-        request_headers = bound_args.get("headers")
-        request_body = bound_args.get("data")
-        request_byte_count = len(request_body) if request_body else 0
+        try:
+            bound_args = bind_args(wrapped, args, kwargs)
+            url = bound_args.get("url")
+            request_headers = bound_args.get("headers")
+            request_body = bound_args.get("data")
+            request_byte_count = len(request_body) if request_body else 0
 
-        if not url or not request_headers or not request_body:
-            _logger.debug("No URL, headers, and/or body found for request.  Report this issue to New Relic support.")
-
-        if request_headers:
-            request_headers = {
-                k: obfuscate_license_key(v) if k.lower() == "api-key" else v for k, v in request_headers.items()
-            }
+            if request_headers:
+                request_headers = {
+                    k: obfuscate_license_key(v) if k.lower() == "api-key" else v for k, v in request_headers.items()
+                }
+        except Exception:
+            _logger.debug("Failed to gather OTLP request details for the audit log.", exc_info=True)
+            # Without the request details the audit log entry can't be written.
+            audit_log_path = None
 
     result = wrapped(*args, **kwargs)
 
-    if not result.error:
-        if hasattr(instance, "_nr_export"):
-            # This is a successful export; the tag can be removed.
-            del instance._nr_export
-    else:
-        instance._nr_export = True
+    try:
+        if not result.error:
+            if hasattr(instance, "_nr_export"):
+                # This is a successful export; the tag can be removed.
+                del instance._nr_export
+        else:
+            instance._nr_export = True
+    except Exception:
+        _logger.debug("Failed to update OTLP export retry tag.", exc_info=True)
 
     if not audit_log_path:
         return result
 
-    response_body = result.content()
-    response_status_code = result.status_code
-    response_headers = result.headers()
-    response_byte_count = len(response_body) if response_body else 0
+    try:
+        response_body = result.content()
+        response_status_code = result.status_code
+        response_headers = result.headers()
+        response_byte_count = len(response_body) if response_body else 0
 
-    with Path(audit_log_path).open("a") as audit_log_file:
-        with audit_log_lock(audit_log_file):
-            # Request
-            print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
-            print(file=audit_log_file)
-
-            if audit_log_id:
-                print(f"ID: {audit_log_id!r}", file=audit_log_file)
+        with Path(audit_log_path).open("a") as audit_log_file:
+            with audit_log_lock(audit_log_file):
+                # Request
+                print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
                 print(file=audit_log_file)
 
-            print(f"PID: {os.getpid()!r}", file=audit_log_file)
-            print(file=audit_log_file)
-            print(f"URL: {url!r}", file=audit_log_file)
-            print(file=audit_log_file)
-            print("HEADERS:", end=" ", file=audit_log_file)
-            pprint(dict(request_headers), stream=audit_log_file)
-            print(file=audit_log_file)
-            print(f"BYTE COUNT: {request_byte_count!r}", file=audit_log_file)
-            print(file=audit_log_file)
-            print(f"DATA: {base64_encode(request_body)}", file=audit_log_file)
-            print(file=audit_log_file)
-            print(78 * "=", file=audit_log_file)
-            print(file=audit_log_file)
+                if audit_log_id:
+                    print(f"ID: {audit_log_id!r}", file=audit_log_file)
+                    print(file=audit_log_file)
 
-            # Response
-            print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
-            print(file=audit_log_file)
-
-            if audit_log_id:
-                print(f"ID: {audit_log_id!r}", file=audit_log_file)
+                print(f"PID: {os.getpid()!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(f"URL: {url!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print("HEADERS:", end=" ", file=audit_log_file)
+                pprint(dict(request_headers), stream=audit_log_file)
+                print(file=audit_log_file)
+                print(f"BYTE COUNT: {request_byte_count!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(f"DATA: {base64_encode(request_body)}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(78 * "=", file=audit_log_file)
                 print(file=audit_log_file)
 
-            print(f"PID: {os.getpid()!r}", file=audit_log_file)
-            print(file=audit_log_file)
-            print(f"STATUS: {response_status_code!r}", file=audit_log_file)
-            print(file=audit_log_file)
-            print("HEADERS:", end=" ", file=audit_log_file)
-            pprint(dict(response_headers), stream=audit_log_file)
-            print(file=audit_log_file)
-            print(f"BYTE COUNT: {response_byte_count!r}", file=audit_log_file)
-            print(file=audit_log_file)
-            print(f"RESULT: [{base64_encode(response_body)}]", file=audit_log_file)
-            print(file=audit_log_file)
-            print(78 * "=", file=audit_log_file)
-            print(file=audit_log_file)
+                # Response
+                print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
+                print(file=audit_log_file)
+
+                if audit_log_id:
+                    print(f"ID: {audit_log_id!r}", file=audit_log_file)
+                    print(file=audit_log_file)
+
+                print(f"PID: {os.getpid()!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(f"STATUS: {response_status_code!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print("HEADERS:", end=" ", file=audit_log_file)
+                pprint(dict(response_headers), stream=audit_log_file)
+                print(file=audit_log_file)
+                print(f"BYTE COUNT: {response_byte_count!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(f"RESULT: [{base64_encode(response_body)}]", file=audit_log_file)
+                print(file=audit_log_file)
+                print(78 * "=", file=audit_log_file)
+                print(file=audit_log_file)
+    except Exception:
+        _logger.debug("Failed to write OTLP request to the audit log.", exc_info=True)
 
     return result
 

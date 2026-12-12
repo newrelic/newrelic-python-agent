@@ -619,7 +619,7 @@ class Application:
                 internal_metric("Supportability/Python/AzureFunctionMode/enabled", 1)
 
             # OpenTelemetry Bridge toggle metrics
-            opentelemetry_bridge = True if configuration.opentelemetry.enabled else False
+            opentelemetry_bridge = bool(configuration.opentelemetry.enabled)
             
             opentelemetry_tracing = "enabled" if (opentelemetry_bridge and configuration.opentelemetry.traces.enabled) else "disabled"
             internal_metric(f"Supportability/Tracing/Python/OpenTelemetryBridge/{opentelemetry_tracing}", 1)

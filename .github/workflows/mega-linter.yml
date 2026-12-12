@@ -60,7 +60,7 @@ jobs:
       # MegaLinter
       - name: MegaLinter
         id: ml
-        uses: oxsecurity/megalinter/flavors/python@v10.2.0
+        uses: docker://ghcr.io/oxsecurity/megalinter-python@sha256:6c16dd97e8573ba1f22747f2e6599b69a07f814721d5166c95750562937e3a8a # beta
         env:
           # All available variables are described in documentation
           # https://megalinter.io/latest/configuration/

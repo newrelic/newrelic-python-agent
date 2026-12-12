@@ -47,7 +47,6 @@ workflows:
     '.github/workflows/mega-linter.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
-        - 'oxsecurity/megalinter@v10.2.0'
         - 'step-security/harden-runner@v2.23.0'
     '.github/workflows/tests.yml':
         - 'actions/checkout@v7.0.1'
@@ -206,11 +205,6 @@ dependencies:
         uses:
             - 'actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0'
             - 'actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e'
-    'oxsecurity/megalinter@v10.2.0':
-        ref: 'v10.2.0'
-        commit: 'sha1-f2fe8c1cba37091848df3e524066c8c23ef353ed'
-        owner_id: 89921661
-        repo_id: 304830226
     'pypa/cibuildwheel@v4.3.5':
         ref: 'v4.3.5'
         commit: 'sha1-f9b966cfadf4109556cadc5bb39ddb72d0ce664e'

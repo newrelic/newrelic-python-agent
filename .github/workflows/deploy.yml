@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: [cp310, cp311, cp312, cp313, cp314, cp314t]
+        python: [cp310, cp311, cp312, cp313, cp314, cp315, cp314t, cp315t]
         arch: [x86_64, aarch64]
         include:
           - arch: x86_64
@@ -104,7 +104,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: [cp313, cp314, cp314t]
+        python: [cp313, cp314, cp315, cp314t, cp315t]
         arch: [amd64, arm64]
         include:
           - arch: AMD64
@@ -168,7 +168,7 @@ jobs:
       - name: Set Up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Install Dependencies
         run: |
@@ -261,7 +261,7 @@ jobs:
         if: inputs.deployment_target == 'pypi'
         uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
 
       - name: Upload Package to S3
@@ -332,8 +332,3 @@ jobs:
     uses: $/.github/workflows/agent-metadata.yml
     with:
       version: ${{ github.ref_name }}
-      agent-type: "NRPythonAgent"
-    secrets:
-      FC_SYS_ID_CLIENT_ID: ${{ secrets.FC_SYS_ID_CLIENT_ID }}
-      FC_SYS_ID_PR_KEY: ${{ secrets.FC_SYS_ID_PR_KEY }}
-      AGENT_METADATA_ACTION_LICENSE_KEY: ${{ secrets.AGENT_METADATA_ACTION_LICENSE_KEY }}

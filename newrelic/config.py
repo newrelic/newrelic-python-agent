@@ -2697,18 +2697,6 @@ def _process_module_builtin_defaults():
     )
 
     _process_module_definition(
-        "langchain_core.vectorstores.in_memory",
-        "newrelic.hooks.mlmodel_langchain",
-        "instrument_langchain_vectorstore_similarity_search",
-    )
-
-    _process_module_definition(
-        "langchain_core.vectorstores.in_memory",
-        "newrelic.hooks.mlmodel_langchain",
-        "instrument_langchain_vectorstore_similarity_search",
-    )
-
-    _process_module_definition(
         "langchain_community.vectorstores.bagel",
         "newrelic.hooks.mlmodel_langchain",
         "instrument_langchain_vectorstore_similarity_search",

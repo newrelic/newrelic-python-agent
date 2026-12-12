@@ -64,7 +64,7 @@ def import_package_tree(package_name):
 def find_vectorstore_classes(extra_packages=()):
     """
     Return a {class_name: module_path} mapping of all concrete VectorStore subclasses that were found.
-    
+
     The `extra_packages` argument is to account for a scenario where New Relic may want to instrument
     VectorStore subclasses from packages that do not start with `langchain`.  An example of this is
     Databricks' databricks-langchain package, which provides DatabricksVectorSearch.  To run this:

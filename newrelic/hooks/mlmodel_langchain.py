@@ -89,6 +89,7 @@ VECTORSTORE_CLASSES = {
     "langchain_community.vectorstores.hippo": "Hippo",
     "langchain_community.vectorstores.hologres": "Hologres",
     "langchain_community.vectorstores.infinispanvs": "InfinispanVS",
+    "langchain_core.vectorstores.in_memory": "InMemoryVectorStore",
     "langchain_community.vectorstores.inmemory": "InMemoryVectorStore",
     "langchain_community.vectorstores.jaguar": "Jaguar",
     "langchain_community.vectorstores.kdbai": "KDBAI",
@@ -1612,9 +1613,10 @@ def instrument_langchain_chains_base(module):
 
 def instrument_langchain_vectorstore_similarity_search(module):
     def _instrument_class(module, vector_class):
-        if hasattr(getattr(module, vector_class, ""), "similarity_search"):
+        cls = getattr(module, vector_class, "")
+        if hasattr(cls, "similarity_search") and not hasattr(cls.similarity_search, "_nr_wrapper"):
             wrap_function_wrapper(module, f"{vector_class}.similarity_search", wrap_similarity_search)
-        if hasattr(getattr(module, vector_class, ""), "asimilarity_search"):
+        if hasattr(cls, "asimilarity_search") and not hasattr(cls.asimilarity_search, "_nr_wrapper"):
             wrap_function_wrapper(module, f"{vector_class}.asimilarity_search", wrap_asimilarity_search)
 
     vector_classes = VECTORSTORE_CLASSES.get(module.__name__)

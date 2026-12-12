@@ -46,7 +46,7 @@ jobs:
 
   draft-release:
     name: Create Tag and Draft Release
-    needs: 
+    needs:
       - validate-release
     runs-on: ubuntu-24.04
     environment:

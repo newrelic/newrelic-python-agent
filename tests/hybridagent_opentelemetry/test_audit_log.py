@@ -17,10 +17,9 @@ from pathlib import Path
 
 from opentelemetry import metrics
 from opentelemetry.sdk.metrics import MeterProvider
+from testing_support.fixtures import override_application_settings
 
 from newrelic.api.application import application_instance
-
-from testing_support.fixtures import override_application_settings
 
 
 @override_application_settings(

@@ -19,8 +19,8 @@
 # - ObservableGauge
 
 from opentelemetry.metrics import Observation
-from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
 from testing_support.validators.validate_log_events_outside_transaction import validate_log_events_outside_transaction
+from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
 
 
 @validate_otel_dimensional_metrics(

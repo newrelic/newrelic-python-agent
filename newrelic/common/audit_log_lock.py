@@ -16,6 +16,7 @@
 
 import contextlib
 import logging
+import os
 import threading
 
 try:
@@ -37,18 +38,31 @@ _logger = logging.getLogger(__name__)
 _thread_lock = threading.RLock()
 
 
+def _msvcrt_locking(file_descriptor, mode):
+    # msvcrt.locking() acts on the bytes starting at the descriptor's current
+    # position.  The position moves as the entry is written, so lock and unlock
+    # must both be pinned to the same region (the first byte) or the unlock
+    # would target a different region and leave the lock held.
+    position = os.lseek(file_descriptor, 0, os.SEEK_CUR)
+    os.lseek(file_descriptor, 0, os.SEEK_SET)
+    try:
+        msvcrt.locking(file_descriptor, mode, 1)
+    finally:
+        os.lseek(file_descriptor, position, os.SEEK_SET)
+
+
 def _os_lock(file_descriptor):
     if fcntl:
         fcntl.flock(file_descriptor, fcntl.LOCK_EX)
     elif msvcrt:
-        msvcrt.locking(file_descriptor, msvcrt.LK_LOCK, 1)
+        _msvcrt_locking(file_descriptor, msvcrt.LK_LOCK)
 
 
 def _os_unlock(file_descriptor):
     if fcntl:
         fcntl.flock(file_descriptor, fcntl.LOCK_UN)
     elif msvcrt:
-        msvcrt.locking(file_descriptor, msvcrt.LK_UNLCK, 1)
+        _msvcrt_locking(file_descriptor, msvcrt.LK_UNLCK)
 
 
 @contextlib.contextmanager

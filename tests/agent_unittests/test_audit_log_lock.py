@@ -13,11 +13,14 @@
 # limitations under the License.
 
 import multiprocessing
+import os
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
+from newrelic.common import audit_log_lock as audit_log_lock_module
 from newrelic.common.audit_log_lock import audit_log_lock
 
 LINES = 20
@@ -26,7 +29,7 @@ WRITES = 15
 
 def _writer(path, tag):
     for _ in range(WRITES):
-        with open(path, "a") as fp, audit_log_lock(fp):
+        with Path.open(path, "a") as fp, audit_log_lock(fp):
             for n in range(LINES):
                 fp.write(f"{tag}-{n}\n")
                 fp.flush()
@@ -34,7 +37,7 @@ def _writer(path, tag):
 
 
 def _assert_blocks_contiguous(path):
-    lines = open(path).read().splitlines()
+    lines = Path(path).open().read().splitlines()
     assert len(lines) % LINES == 0
     for i in range(0, len(lines), LINES):
         block = lines[i : i + LINES]
@@ -63,7 +66,7 @@ def test_processes_do_not_interleave(tmp_path):
 
 
 def test_lock_released_on_exception(tmp_path):
-    with open(tmp_path / "audit.log", "a") as fp:
+    with Path.open(tmp_path / "audit.log", "a") as fp:
         with pytest.raises(RuntimeError), audit_log_lock(fp):
             raise RuntimeError
         # Re-acquiring would deadlock (from another thread) if not released
@@ -72,3 +75,32 @@ def test_lock_released_on_exception(tmp_path):
         t.start()
         t.join(timeout=5)
         assert done
+
+
+def test_windows_lock_and_unlock_use_same_region(tmp_path, monkeypatch):
+    # msvcrt.locking() acts on the bytes at the descriptor's current position,
+    # so the unlock must target the same region the lock did even though
+    # writing moved the position in between.
+    calls = []
+
+    class FakeMsvcrt:
+        LK_LOCK = 1
+        LK_UNLCK = 0
+
+        @staticmethod
+        def locking(fd, mode, nbytes):
+            calls.append((mode, os.lseek(fd, 0, os.SEEK_CUR), nbytes))
+
+    monkeypatch.setattr(audit_log_lock_module, "fcntl", None)
+    monkeypatch.setattr(audit_log_lock_module, "msvcrt", FakeMsvcrt)
+
+    with Path.open(tmp_path / "audit.log", "a") as fp:
+        with audit_log_lock(fp):
+            fp.write("some entry\n")
+            fp.flush()
+            position_before_unlock = os.lseek(fp.fileno(), 0, os.SEEK_CUR)
+
+    assert [c[0] for c in calls] == [FakeMsvcrt.LK_LOCK, FakeMsvcrt.LK_UNLCK]
+    assert calls[0][1:] == calls[1][1:]
+    # The caller's file position is left where it was.
+    assert position_before_unlock > 0

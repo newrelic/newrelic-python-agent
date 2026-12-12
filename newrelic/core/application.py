@@ -620,7 +620,7 @@ class Application:
 
             # OpenTelemetry Bridge toggle metrics
             opentelemetry_bridge = bool(configuration.opentelemetry.enabled)
-            
+
             opentelemetry_tracing = "enabled" if (opentelemetry_bridge and configuration.opentelemetry.traces.enabled) else "disabled"
             internal_metric(f"Supportability/Tracing/Python/OpenTelemetryBridge/{opentelemetry_tracing}", 1)
 

@@ -12,19 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import time
+import logging
 import os
+import time
 from pathlib import Path
 from pprint import pprint
-import logging
 
 from newrelic.api.application import application_instance
 from newrelic.api.time_trace import current_trace
 from newrelic.api.transaction import current_transaction
 from newrelic.common.audit_log_lock import audit_log_lock
+from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.common.object_wrapper import wrap_function_wrapper
 from newrelic.common.signature import bind_args
-from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.core.config import global_settings
 from newrelic.core.opentelemetry_supportability import record_opentelemetry_supportability_metric
 

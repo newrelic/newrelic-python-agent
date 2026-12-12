@@ -465,6 +465,11 @@ def wrap_get_meter_provider(wrapped, instance, args, kwargs):
     return meter_provider
 
 
+def _record_output_bytes(byte_count):
+    _record_metrics_supportability_metric("Output/Bytes", byte_count, prefix="Supportability/Python/OTLP/Metrics")
+    _record_metrics_supportability_metric("Output/Bytes", byte_count, prefix="Supportability/Python/OTLP")
+
+
 def wrap_OTLPHTTPClient_export(wrapped, instance, args, kwargs):
     application = application_instance()
     settings = application.settings or global_settings()
@@ -477,26 +482,39 @@ def wrap_OTLPHTTPClient_export(wrapped, instance, args, kwargs):
         return wrapped(*args, **kwargs)
 
     # Bytes sent to the endpoint: the uncompressed serialized payload. The
-    # transport only sees the compressed body, so tag it with the size to
-    # allow retries (which happen inside this call) to be counted too.
+    # transport only sees the compressed body, so the size is recorded here.
+    # The transport counts the requests made during this export so that
+    # retries (which happen inside this call) can be counted too.
+    transport = getattr(instance, "_transport", None)
+    payload_byte_count = 0
     try:
         bound_args = bind_args(wrapped, args, kwargs)
         payload = bound_args.get("data")
         payload_byte_count = len(payload) if isinstance(payload, (bytes, bytearray)) else 0
         if payload_byte_count:
-            _record_metrics_supportability_metric(
-                "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP/Metrics"
-            )
-            _record_metrics_supportability_metric(
-                "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP"
-            )
-            transport = getattr(instance, "_transport", None)
-            if transport is not None:
-                transport._nr_payload_bytes = payload_byte_count
+            _record_output_bytes(payload_byte_count)
+        if transport is not None:
+            transport._nr_request_count = 0
     except Exception:
         _logger.debug("Failed to record OTLP metrics export payload size.", exc_info=True)
 
-    result = wrapped(*args, **kwargs)
+    try:
+        result = wrapped(*args, **kwargs)
+    finally:
+        # Any request beyond the first was a retry, whatever its outcome
+        # (connection error, 429, 502, 503, ...).  A retry resends the payload,
+        # so it counts towards the bytes sent.  The counter is reset so the
+        # next export on this transport starts clean.
+        try:
+            retries = max(getattr(transport, "_nr_request_count", 0) - 1, 0)
+            if transport is not None:
+                transport._nr_request_count = 0
+            for _ in range(retries):
+                _record_metrics_supportability_metric("export/retry")
+                if payload_byte_count:
+                    _record_output_bytes(payload_byte_count)
+        except Exception:
+            _logger.debug("Failed to record OTLP metrics export retries.", exc_info=True)
 
     try:
         if result and result.success:
@@ -520,22 +538,12 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
     if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
         return wrapped(*args, **kwargs)
 
-    # Check to see if the instance of this transport has been "tagged"
-    # with "_nr_export"--if so, this means that this is a retry.
+    # Count the requests made during the current export; the export wrapper
+    # treats every request after the first as a retry.
     try:
-        if hasattr(instance, "_nr_export"):
-            _record_metrics_supportability_metric("export/retry")
-            # A retry resends the payload, so it counts towards the bytes sent.
-            payload_byte_count = getattr(instance, "_nr_payload_bytes", 0)
-            if payload_byte_count:
-                _record_metrics_supportability_metric(
-                    "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP/Metrics"
-                )
-                _record_metrics_supportability_metric(
-                    "Output/Bytes", payload_byte_count, prefix="Supportability/Python/OTLP"
-                )
+        instance._nr_request_count = getattr(instance, "_nr_request_count", 0) + 1
     except Exception:
-        _logger.debug("Failed to record OTLP metrics export retry.", exc_info=True)
+        _logger.debug("Failed to count OTLP transport request.", exc_info=True)
 
     # Only gather the request details if recording audit logs
     audit_log_path = settings.audit_log_file if settings else None
@@ -568,16 +576,6 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
             audit_log_path = None
 
     result = wrapped(*args, **kwargs)
-
-    try:
-        if not result.error:
-            if hasattr(instance, "_nr_export"):
-                # This is a successful export; the tag can be removed.
-                del instance._nr_export
-        else:
-            instance._nr_export = True
-    except Exception:
-        _logger.debug("Failed to update OTLP export retry tag.", exc_info=True)
 
     if not audit_log_path:
         return result

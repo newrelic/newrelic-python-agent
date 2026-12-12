@@ -201,3 +201,37 @@ def test_export_output_bytes_retry(otlp_client, application):
     assert otlp_client(requests.exceptions.ConnectionError(), FakeResponse(200, "OK")).export(b"payload").success
 
     application.harvest()
+
+
+# A retryable HTTP status (no transport error) is still a retry.
+@validate_metric_payload(
+    metrics=[
+        ("Supportability/Metrics/Python/OpenTelemetryBridge/export/retry", 2),
+        ("Supportability/Metrics/Python/OpenTelemetryBridge/export/success", 1),
+        ("Supportability/Python/OTLP/Output/Bytes", 3),
+    ]
+)
+def test_export_retry_http_status(otlp_client, application):
+    client = otlp_client(FakeResponse(429, "Too Many Requests"), FakeResponse(503, "Unavailable"), FakeResponse(200, "OK"))
+    client._compute_backoff = lambda retry: 0
+    assert client.export(b"payload").success
+
+    application.harvest()
+
+
+# A final failed export must not leave state behind that makes the next,
+# independent export look like a retry (or count its bytes twice).
+@validate_metric_payload(
+    metrics=[
+        ("Supportability/Metrics/Python/OpenTelemetryBridge/export/failure", 1),
+        ("Supportability/Metrics/Python/OpenTelemetryBridge/export/success", 1),
+        ("Supportability/Metrics/Python/OpenTelemetryBridge/export/retry", 0),
+        ("Supportability/Python/OTLP/Output/Bytes", 2),
+    ]
+)
+def test_export_retry_state_cleared_after_failure(otlp_client, application):
+    client = otlp_client(FakeResponse(400, "Bad Request"), FakeResponse(200, "OK"))
+    assert not client.export(b"payload").success
+    assert client.export(b"payload").success
+
+    application.harvest()

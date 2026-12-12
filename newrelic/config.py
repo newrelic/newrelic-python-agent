@@ -4607,11 +4607,11 @@ def _process_module_builtin_defaults():
     )
 
     _process_module_definition(
-        "opentelemetry.exporter.http.transport._requests", "newrelic.hooks.hybridagent_opentelemetry", "instrument_HTTPTransport"
+        "opentelemetry.exporter.http.transport._requests", "newrelic.hooks.hybridagent_opentelemetry", "instrument_RequestsHTTPTransport"
     )
 
     _process_module_definition(
-        "opentelemetry.exporter.http.transport._urllib3", "newrelic.hooks.hybridagent_opentelemetry", "instrument_HTTPTransport"
+        "opentelemetry.exporter.http.transport._urllib3", "newrelic.hooks.hybridagent_opentelemetry", "instrument_Urllib3HTTPTransport"
     )
 
     _process_module_definition(

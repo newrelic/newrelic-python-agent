@@ -646,6 +646,11 @@ def instrument_OTLPHTTPClient(module):
         wrap_function_wrapper(module, "_OTLPHTTPClient.export", wrap_OTLPHTTPClient_export)
 
 
-def instrument_HTTPTransport(module):
+def instrument_RequestsHTTPTransport(module):
     if hasattr(module, "RequestsHTTPTransport"):
-        wrap_function_wrapper(module, "RequestsHTTPTransport.request", wrap_RequestsHTTPTransport_request)
+        wrap_function_wrapper(module, "RequestsHTTPTransport.request", wrap_HTTPTransport_request)
+
+
+def instrument_Urllib3HTTPTransport(module):
+    if hasattr(module, "Urllib3HTTPTransport"):
+        wrap_function_wrapper(module, "Urllib3HTTPTransport.request", wrap_HTTPTransport_request)

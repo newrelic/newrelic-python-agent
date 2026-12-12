@@ -552,13 +552,7 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
         # information being processed by the HTTPClient Session's `log_request`
         # and `log_response` methods compared to what is needed in the audit
         # log.  To keep the formatting consistent, the audit log ID is manually
-        # incremented and retrieved for each request.
-        try:
-            application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID += 1
-            audit_log_id = application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID
-        except Exception:
-            audit_log_id = None
-
+        # incremented and retrieved for each request when the entry is written.
         try:
             bound_args = bind_args(wrapped, args, kwargs)
             url = bound_args.get("url")
@@ -588,6 +582,13 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
 
         with Path(audit_log_path).open("a") as audit_log_file:
             with audit_log_lock(audit_log_file):
+                try:
+                    client = application._agent._applications[application.name]._active_session.CLIENT
+                    client.AUDIT_LOG_ID += 1
+                    audit_log_id = client.AUDIT_LOG_ID
+                except Exception:
+                    audit_log_id = None
+
                 # Request
                 print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
                 print(file=audit_log_file)

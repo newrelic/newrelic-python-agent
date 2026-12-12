@@ -47,7 +47,7 @@ jobs:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.23.0
         with:
-          disable-sudo: false  # Used in prepare commit
+          disable-sudo: false # Used in prepare commit
           egress-policy: audit
 
       # Git Checkout
@@ -60,7 +60,7 @@ jobs:
       # MegaLinter
       - name: MegaLinter
         id: ml
-        uses: docker://ghcr.io/oxsecurity/megalinter-python@sha256:6c16dd97e8573ba1f22747f2e6599b69a07f814721d5166c95750562937e3a8a  # beta
+        uses: docker://ghcr.io/oxsecurity/megalinter-python@sha256:6c16dd97e8573ba1f22747f2e6599b69a07f814721d5166c95750562937e3a8a # beta
         env:
           # All available variables are described in documentation
           # https://megalinter.io/latest/configuration/

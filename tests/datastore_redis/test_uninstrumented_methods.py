@@ -28,6 +28,7 @@ IGNORED_METHODS = {
     "add_node",
     "append_bucket_size",
     "append_capacity",
+    "append_cell_size",
     "append_error",
     "append_expansion",
     "append_items_and_increments",

@@ -22,6 +22,7 @@ from pprint import pprint
 
 from newrelic import version
 from newrelic.common import certs
+from newrelic.common.audit_log_lock import audit_log_lock
 from newrelic.common.encoding_utils import json_decode, json_encode, obfuscate_license_key
 from newrelic.common.object_names import callable_name
 from newrelic.common.object_wrapper import patch_function_wrapper
@@ -130,39 +131,37 @@ class BaseClient:
             params = params.copy()
             params["license_key"] = obfuscate_license_key(params["license_key"])
 
-        # Maintain a global AUDIT_LOG_ID attached to all class instances
-        # NOTE: this is not thread safe so this class cannot be used
-        # across threads when audit logging is on
-        cls.AUDIT_LOG_ID += 1
+        with audit_log_lock(fp):
+            # Maintain a global AUDIT_LOG_ID attached to all class instances
+            cls.AUDIT_LOG_ID += 1
+            audit_log_id = cls.AUDIT_LOG_ID
 
-        print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=fp)
-        print(file=fp)
-        print(f"ID: {cls.AUDIT_LOG_ID!r}", file=fp)
-        print(file=fp)
-        print(f"PID: {os.getpid()!r}", file=fp)
-        print(file=fp)
-        print(f"URL: {url!r}", file=fp)
-        print(file=fp)
-        print(f"PARAMS: {params!r}", file=fp)
-        print(file=fp)
-        print(f"HEADERS: {headers!r}", file=fp)
-        print(file=fp)
-        print("DATA:", end=" ", file=fp)
+            print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=fp)
+            print(file=fp)
+            print(f"ID: {audit_log_id!r}", file=fp)
+            print(file=fp)
+            print(f"PID: {os.getpid()!r}", file=fp)
+            print(file=fp)
+            print(f"URL: {url!r}", file=fp)
+            print(file=fp)
+            print(f"PARAMS: {params!r}", file=fp)
+            print(file=fp)
+            print(f"HEADERS: {headers!r}", file=fp)
+            print(file=fp)
+            print("DATA:", end=" ", file=fp)
 
-        try:
-            data = json_decode(payload.decode("utf-8"))
-        except Exception:
-            data = payload
+            try:
+                data = json_decode(payload.decode("utf-8"))
+            except Exception:
+                data = payload
 
-        pprint(data, stream=fp)
+            pprint(data, stream=fp)
 
-        print(file=fp)
-        print(78 * "=", file=fp)
-        print(file=fp)
+            print(file=fp)
+            print(78 * "=", file=fp)
+            print(file=fp)
 
-        fp.flush()
-
-        return cls.AUDIT_LOG_ID
+        return audit_log_id
 
     @staticmethod
     def _supportability_response(status, exc, connection="direct"):
@@ -186,30 +185,30 @@ class BaseClient:
         except Exception:
             result = data
 
-        print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=fp)
-        print(file=fp)
-        print(f"ID: {log_id!r}", file=fp)
-        print(file=fp)
-        print(f"PID: {os.getpid()!r}", file=fp)
-        print(file=fp)
-
-        if exc_info:
-            print(f"Exception: {exc_info[1]!r}", file=fp)
+        with audit_log_lock(fp):
+            print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=fp)
             print(file=fp)
-        else:
-            print(f"STATUS: {status!r}", file=fp)
+            print(f"ID: {log_id!r}", file=fp)
             print(file=fp)
-            print("HEADERS:", end=" ", file=fp)
-            pprint(dict(headers), stream=fp)
-            print(file=fp)
-            print("RESULT:", end=" ", file=fp)
-            pprint(result, stream=fp)
+            print(f"PID: {os.getpid()!r}", file=fp)
             print(file=fp)
 
-        print(78 * "=", file=fp)
-        print(file=fp)
+            if exc_info:
+                print(f"Exception: {exc_info[1]!r}", file=fp)
+                print(file=fp)
+            else:
+                print(f"STATUS: {status!r}", file=fp)
+                print(file=fp)
+                print("HEADERS:", end=" ", file=fp)
+                pprint(dict(headers), stream=fp)
+                print(file=fp)
+                print("RESULT:", end=" ", file=fp)
+                pprint(result, stream=fp)
+                print(file=fp)
 
-        fp.flush()
+            print(78 * "=", file=fp)
+            print(file=fp)
+
 
     def send_request(
         self, method="POST", path="/agent_listener/invoke_raw_method", params=None, headers=None, payload=None

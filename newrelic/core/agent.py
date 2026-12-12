@@ -31,6 +31,7 @@ import newrelic.core.application
 import newrelic.core.config
 from newrelic.common.log_file import initialize_logging
 from newrelic.core.agent_control_health import HealthStatus, agent_control_health_instance
+from newrelic.core.opentelemetry_supportability import opentelemetry_supportability_data_source
 from newrelic.core.thread_utilization import thread_utilization_data_source
 from newrelic.samplers.cpu_usage import cpu_usage_data_source
 from newrelic.samplers.gc_data import garbage_collector_data_source
@@ -185,6 +186,7 @@ class Agent:
                 instance.register_data_source(memory_usage_data_source)
                 instance.register_data_source(thread_utilization_data_source)
                 instance.register_data_source(garbage_collector_data_source)
+                instance.register_data_source(opentelemetry_supportability_data_source)
 
                 Agent._instance = instance
 

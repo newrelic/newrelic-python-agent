@@ -618,9 +618,14 @@ class Application:
             if os.environ.get("FUNCTIONS_WORKER_RUNTIME", None):
                 internal_metric("Supportability/Python/AzureFunctionMode/enabled", 1)
 
-            # OpenTelemetry Bridge toggle metric
-            opentelemetry_bridge = "enabled" if configuration.opentelemetry.enabled else "disabled"
-            internal_metric(f"Supportability/Tracing/Python/OpenTelemetryBridge/{opentelemetry_bridge}", 1)
+            # OpenTelemetry Bridge toggle metrics
+            opentelemetry_bridge = bool(configuration.opentelemetry.enabled)
+
+            opentelemetry_tracing = "enabled" if (opentelemetry_bridge and configuration.opentelemetry.traces.enabled) else "disabled"
+            internal_metric(f"Supportability/Tracing/Python/OpenTelemetryBridge/{opentelemetry_tracing}", 1)
+
+            opentelemetry_metrics = "enabled" if (opentelemetry_bridge and configuration.opentelemetry.metrics.enabled) else "disabled"
+            internal_metric(f"Supportability/Metrics/Python/OpenTelemetryBridge/{opentelemetry_metrics}", 1)
 
         self._stats_engine.merge_custom_metrics(internal_metrics.metrics())
 

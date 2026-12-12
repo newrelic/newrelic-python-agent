@@ -12,19 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import time
+import logging
 import os
+import time
 from pathlib import Path
 from pprint import pprint
-import logging
 
 from newrelic.api.application import application_instance
 from newrelic.api.time_trace import current_trace
 from newrelic.api.transaction import current_transaction
+from newrelic.common.audit_log_lock import audit_log_lock
+from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.common.object_wrapper import wrap_function_wrapper
 from newrelic.common.signature import bind_args
-from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.core.config import global_settings
+from newrelic.core.opentelemetry_supportability import record_opentelemetry_supportability_metric
 
 _logger = logging.getLogger(__name__)
 
@@ -394,6 +396,27 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
     return result
 
 
+def _record_metrics_supportability_metric(name, value=None, prefix="Supportability/Metrics/Python/OpenTelemetryBridge"):
+    try:
+        application = application_instance()
+        settings = application.settings or global_settings()
+
+        if settings and settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled:
+            record_opentelemetry_supportability_metric(f"{prefix}/{name}", value)
+    except Exception:
+        _logger.debug("Failed to record OpenTelemetry supportability metric %s/%s.", prefix, name, exc_info=True)
+
+
+def wrap_get_meter(wrapped, instance, args, kwargs):
+    _record_metrics_supportability_metric("getMeter")
+    return wrapped(*args, **kwargs)
+
+
+def wrap_Meter_create_instrument(wrapped, instance, args, kwargs):
+    _record_metrics_supportability_metric(f"meter/{wrapped.__name__}")
+    return wrapped(*args, **kwargs)
+
+
 def wrap_set_meter_provider(wrapped, instance, args, kwargs):
     # This needs to act as a singleton, like the agent instance.
     # We should initialize the agent here as well, if there is
@@ -442,100 +465,199 @@ def wrap_get_meter_provider(wrapped, instance, args, kwargs):
     return meter_provider
 
 
-def instrument_MeterProvider(module):
-    if hasattr(module, "MeterProvider"):
-        wrap_function_wrapper(module, "MeterProvider.__init__", wrap_MeterProvider)
+def _record_output_bytes(byte_count):
+    _record_metrics_supportability_metric("Output/Bytes", byte_count, prefix="Supportability/Python/OTLP/Metrics")
+    _record_metrics_supportability_metric("Output/Bytes", byte_count, prefix="Supportability/Python/OTLP")
 
 
-def wrap_requests_transport_request(wrapped, instance, args, kwargs):
+def wrap_OTLPHTTPClient_export(wrapped, instance, args, kwargs):
     application = application_instance()
     settings = application.settings or global_settings()
 
-    if settings and not ((settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled) or settings.audit_log_file):
+    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
         return wrapped(*args, **kwargs)
 
-    # Manually print the required information to the audit log.
-    # This done primarily due to the fact that there is slightly different
-    # information being processed by the HTTPClient Session's `log_request`
-    # and `log_response` methods compared to what is needed in the audit
-    # log.  To keep the formatting consistent, the audit log ID is manually
-    # incremented and retrieved for each request.
+    # Only instrument metrics export requests
+    if instance._kind != "metrics":
+        return wrapped(*args, **kwargs)
+
+    # Bytes sent to the endpoint: the uncompressed serialized payload. The
+    # transport only sees the compressed body, so the size is recorded here.
+    # The transport counts the requests made during this export so that
+    # retries (which happen inside this call) can be counted too.
+    transport = getattr(instance, "_transport", None)
+    payload_byte_count = 0
+    try:
+        bound_args = bind_args(wrapped, args, kwargs)
+        payload = bound_args.get("data")
+        payload_byte_count = len(payload) if isinstance(payload, (bytes, bytearray)) else 0
+        if payload_byte_count:
+            _record_output_bytes(payload_byte_count)
+        if transport is not None:
+            transport._nr_request_count = 0
+    except Exception:
+        _logger.debug("Failed to record OTLP metrics export payload size.", exc_info=True)
 
     try:
-        application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID += 1
-        audit_log_id = application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID
+        result = wrapped(*args, **kwargs)
+    finally:
+        # Any request beyond the first was a retry, whatever its outcome
+        # (connection error, 429, 502, 503, ...).  A retry resends the payload,
+        # so it counts towards the bytes sent.  The counter is reset so the
+        # next export on this transport starts clean.
+        try:
+            retries = max(getattr(transport, "_nr_request_count", 0) - 1, 0)
+            if transport is not None:
+                transport._nr_request_count = 0
+            for _ in range(retries):
+                _record_metrics_supportability_metric("export/retry")
+                if payload_byte_count:
+                    _record_output_bytes(payload_byte_count)
+        except Exception:
+            _logger.debug("Failed to record OTLP metrics export retries.", exc_info=True)
+
+    try:
+        if result and result.success:
+            _record_metrics_supportability_metric("export/success")
+        elif result and not result.success:
+            _record_metrics_supportability_metric("export/failure")
     except Exception:
-        audit_log_id = None
-    
-    bound_args = bind_args(wrapped, args, kwargs)
-    url = bound_args.get("url")
-    request_headers = bound_args.get("headers")
-    request_body = bound_args.get("data")
-    request_byte_count = len(request_body) if request_body else 0
-
-    if not url or not request_headers or not request_body:
-        _logger.debug("No URL, headers, and/or body found for request.  Report this issue to New Relic support.")
-
-    if request_headers:
-        request_headers = {
-            k: obfuscate_license_key(v) if k.lower() == "api-key" else v
-            for k, v in request_headers.items()
-        }
-
-    result = wrapped(*args, **kwargs)
-    response_body = result.content()
-    response_status_code = result.status_code
-    response_headers = result.headers()
-    response_byte_count = len(response_body) if response_body else 0
-
-    with Path(settings.audit_log_file).open("a") as audit_log_file:
-        # Request
-        print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
-        print(file=audit_log_file)
-
-        if audit_log_id:
-            print(f"ID: {audit_log_id!r}", file=audit_log_file)
-            print(file=audit_log_file)
-        
-        print(f"PID: {os.getpid()!r}", file=audit_log_file)
-        print(file=audit_log_file)
-        print(f"URL: {url!r}", file=audit_log_file)
-        print(file=audit_log_file)
-        print("HEADERS:", end=" ", file=audit_log_file)
-        pprint(dict(request_headers), stream=audit_log_file)
-        print(file=audit_log_file)
-        print(f"BYTE COUNT: {request_byte_count!r}", file=audit_log_file)
-        print(file=audit_log_file)
-        print(f"DATA: {base64_encode(request_body)}", file=audit_log_file)
-        print(file=audit_log_file)
-        print(78 * "=", file=audit_log_file)
-        print(file=audit_log_file)
-
-        # Response
-        print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
-        print(file=audit_log_file)
-
-        if audit_log_id:
-            print(f"ID: {audit_log_id!r}", file=audit_log_file)
-            print(file=audit_log_file)
-
-        print(f"PID: {os.getpid()!r}", file=audit_log_file)
-        print(file=audit_log_file)
-        print(f"STATUS: {response_status_code!r}", file=audit_log_file)
-        print(file=audit_log_file)
-        print("HEADERS:", end=" ", file=audit_log_file)
-        pprint(dict(response_headers), stream=audit_log_file)
-        print(file=audit_log_file)
-        print(f"BYTE COUNT: {response_byte_count!r}", file=audit_log_file)
-        print(file=audit_log_file)
-        print(f"RESULT: [{base64_encode(response_body)}]", file=audit_log_file)
-        print(file=audit_log_file)
-        print(78 * "=", file=audit_log_file)
-        print(file=audit_log_file)
-
-        audit_log_file.flush()
+        _logger.debug("Failed to record OTLP metrics export result.", exc_info=True)
 
     return result
+
+
+def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
+    try:
+        application = application_instance()
+        settings = application.settings or global_settings()
+    except Exception:
+        _logger.debug("Failed to look up settings for OTLP transport request.", exc_info=True)
+        return wrapped(*args, **kwargs)
+
+    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+        return wrapped(*args, **kwargs)
+
+    # Count the requests made during the current export; the export wrapper
+    # treats every request after the first as a retry.
+    try:
+        instance._nr_request_count = getattr(instance, "_nr_request_count", 0) + 1
+    except Exception:
+        _logger.debug("Failed to count OTLP transport request.", exc_info=True)
+
+    # Only gather the request details if recording audit logs
+    audit_log_path = settings.audit_log_file if settings else None
+    if audit_log_path:
+        # The audit log is written manually due to the slightly different
+        # information being processed by the HTTPClient Session's `log_request`
+        # and `log_response` methods compared to what is needed in the audit
+        # log.  To keep the formatting consistent, the audit log ID is manually
+        # incremented and retrieved for each request when the entry is written.
+        try:
+            bound_args = bind_args(wrapped, args, kwargs)
+            url = bound_args.get("url")
+            request_headers = bound_args.get("headers")
+            request_body = bound_args.get("data")
+            request_byte_count = len(request_body) if request_body else 0
+
+            if request_headers:
+                request_headers = {
+                    k: obfuscate_license_key(v) if k.lower() == "api-key" else v for k, v in request_headers.items()
+                }
+        except Exception:
+            _logger.debug("Failed to gather OTLP request details for the audit log.", exc_info=True)
+            # Without the request details the audit log entry can't be written.
+            audit_log_path = None
+
+    result = wrapped(*args, **kwargs)
+
+    if not audit_log_path:
+        return result
+
+    try:
+        response_body = result.content()
+        response_status_code = result.status_code
+        response_headers = result.headers()
+        response_byte_count = len(response_body) if response_body else 0
+
+        with Path(audit_log_path).open("a") as audit_log_file:
+            with audit_log_lock(audit_log_file):
+                try:
+                    client = application._agent._applications[application.name]._active_session.CLIENT
+                    client.AUDIT_LOG_ID += 1
+                    audit_log_id = client.AUDIT_LOG_ID
+                except Exception:
+                    audit_log_id = None
+
+                # Request
+                print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
+                print(file=audit_log_file)
+
+                if audit_log_id:
+                    print(f"ID: {audit_log_id!r}", file=audit_log_file)
+                    print(file=audit_log_file)
+
+                print(f"PID: {os.getpid()!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(f"URL: {url!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print("HEADERS:", end=" ", file=audit_log_file)
+                pprint(dict(request_headers), stream=audit_log_file)
+                print(file=audit_log_file)
+                print(f"BYTE COUNT: {request_byte_count!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(f"DATA: {base64_encode(request_body)}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(78 * "=", file=audit_log_file)
+                print(file=audit_log_file)
+
+                # Response
+                print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
+                print(file=audit_log_file)
+
+                if audit_log_id:
+                    print(f"ID: {audit_log_id!r}", file=audit_log_file)
+                    print(file=audit_log_file)
+
+                print(f"PID: {os.getpid()!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(f"STATUS: {response_status_code!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print("HEADERS:", end=" ", file=audit_log_file)
+                pprint(dict(response_headers), stream=audit_log_file)
+                print(file=audit_log_file)
+                print(f"BYTE COUNT: {response_byte_count!r}", file=audit_log_file)
+                print(file=audit_log_file)
+                print(f"RESULT: [{base64_encode(response_body)}]", file=audit_log_file)
+                print(file=audit_log_file)
+                print(78 * "=", file=audit_log_file)
+                print(file=audit_log_file)
+    except Exception:
+        _logger.debug("Failed to write OTLP request to the audit log.", exc_info=True)
+
+    return result
+
+
+_meter_create_methods = (
+    "create_counter",
+    "create_up_down_counter",
+    "create_histogram",
+    "create_gauge",
+    "create_observable_counter",
+    "create_observable_up_down_counter",
+    "create_observable_gauge",
+)
+
+
+def instrument_MeterProvider(module):
+    if hasattr(module, "MeterProvider"):
+        wrap_function_wrapper(module, "MeterProvider.__init__", wrap_MeterProvider)
+        wrap_function_wrapper(module, "MeterProvider.get_meter", wrap_get_meter)
+
+    if hasattr(module, "Meter"):
+        for method_name in _meter_create_methods:
+            if hasattr(module.Meter, method_name):
+                wrap_function_wrapper(module, f"Meter.{method_name}", wrap_Meter_create_instrument)
 
 
 def instrument_meter_api(module):
@@ -546,6 +668,16 @@ def instrument_meter_api(module):
         wrap_function_wrapper(module, "get_meter_provider", wrap_get_meter_provider)
 
 
-def instrument_requests_transport(module):
-    if hasattr(module, "RequestsHTTPTransport") and hasattr(module.RequestsHTTPTransport, "request"):
-        wrap_function_wrapper(module, "RequestsHTTPTransport.request", wrap_requests_transport_request)
+def instrument_OTLPHTTPClient(module):
+    if hasattr(module, "_OTLPHTTPClient"):
+        wrap_function_wrapper(module, "_OTLPHTTPClient.export", wrap_OTLPHTTPClient_export)
+
+
+def instrument_RequestsHTTPTransport(module):
+    if hasattr(module, "RequestsHTTPTransport"):
+        wrap_function_wrapper(module, "RequestsHTTPTransport.request", wrap_HTTPTransport_request)
+
+
+def instrument_Urllib3HTTPTransport(module):
+    if hasattr(module, "Urllib3HTTPTransport"):
+        wrap_function_wrapper(module, "Urllib3HTTPTransport.request", wrap_HTTPTransport_request)

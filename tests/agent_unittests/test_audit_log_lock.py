@@ -29,7 +29,7 @@ WRITES = 15
 
 def _writer(path, tag):
     for _ in range(WRITES):
-        with Path.open(path, "a") as fp, audit_log_lock(fp):
+        with Path(path).open("a") as fp, audit_log_lock(fp):
             for n in range(LINES):
                 fp.write(f"{tag}-{n}\n")
                 fp.flush()

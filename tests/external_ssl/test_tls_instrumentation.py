@@ -33,7 +33,7 @@ import pytest
 from cryptography import x509
 
 import newrelic.config
-from newrelic.api.application import application_instance
+from newrelic.api.application import Application, application_instance
 from newrelic.hooks import external_ssl
 
 HOST = "127.0.0.1"
@@ -370,7 +370,7 @@ def test_recording_failure_does_not_raise(instrumented, tls_server, pki, monkeyp
     def explode(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(external_ssl, "record_custom_event", explode)
+    monkeypatch.setattr(Application, "record_custom_event", explode)
     assert fetch(tls_server(pki.ec), pki.ec.cert) == b"ok"
 
     instrumented.inventory.flush()
@@ -628,54 +628,33 @@ def test_golden_name_with_fallback(pki):
 def test_golden_name_through_agent_hooks(instrumented, pki, monkeypatch):
     der = ssl.PEM_cert_to_DER_cert(Path(pki.golden_name.cert).read_text())
     recorded = []
-    monkeypatch.setattr(external_ssl, "record_custom_event", lambda *args, **kwargs: recorded.append(args))
+    monkeypatch.setattr(Application, "record_custom_event", lambda self, *args, **kwargs: recorded.append(args))
     instrumented.inventory._pending.append((HOST, 443, "TLSv1.3", "TLS_AES_256_GCM_SHA384", [der], None, None))
     instrumented.inventory.flush()
 
     assert {attributes["principalName"] for _, attributes in recorded} == {GOLDEN_NAME}
 
 
-def test_lowered_max_attribute_value_is_respected(instrumented, monkeypatch):
+def test_events_are_recorded_with_the_tls_value_limit(instrumented, monkeypatch):
+    recorded = []
+
+    def record(self, event_type, params, max_value_length=None):
+        recorded.append((event_type, max_value_length))
+
+    monkeypatch.setattr(Application, "record_custom_event", record)
+    instrumented.inventory._pending.append((HOST, 443, "TLSv1.3", "TLS_AES_256_GCM_SHA384", [], None, None))
+    instrumented.inventory.flush()
+
+    assert recorded == [("SSLConnectionDetails", external_ssl.MAX_ATTRIBUTE_LENGTH)]
+    assert external_ssl.MAX_ATTRIBUTE_LENGTH == 4095
+
+
+def test_user_events_with_tls_names_keep_the_default_limit(instrumented):
     from newrelic.core.custom_event import create_custom_event
 
     settings = instrumented.settings.app_settings
-    value = "x" * 1000
-    monkeypatch.setattr(settings.custom_insights_events, "max_attribute_value", 100)
-    assert (
-        len(
-            create_custom_event("SSLConnectionDetails", {"principalName": value}, settings=settings)[1]["principalName"]
-        )
-        == 100
-    )
-    monkeypatch.setattr(settings.custom_insights_events, "max_attribute_value", 255)
-    assert (
-        len(
-            create_custom_event("SSLConnectionDetails", {"principalName": value}, settings=settings)[1]["principalName"]
-        )
-        == 1000
-    )
-    assert (
-        len(create_custom_event("OtherEvent", {"principalName": value}, settings=settings)[1]["principalName"]) == 255
-    )
-
-
-def test_user_events_with_tls_names_keep_the_default_limit_when_disabled(instrumented, monkeypatch):
-    from newrelic.core.custom_event import create_custom_event
-
-    settings = instrumented.settings.app_settings
-    monkeypatch.setattr(settings.tls_instrumentation, "enabled", False)
     event = create_custom_event("SSLPeerCertificate", {"principalName": "x" * 1000}, settings=settings)
     assert len(event[1]["principalName"]) == 255
-
-
-@pytest.mark.parametrize("limit", [256, 300, 4094])
-def test_raised_max_attribute_value_is_not_overridden(instrumented, monkeypatch, limit):
-    from newrelic.core.custom_event import create_custom_event
-
-    settings = instrumented.settings.app_settings
-    monkeypatch.setattr(settings.custom_insights_events, "max_attribute_value", limit)
-    event = create_custom_event("SSLConnectionDetails", {"principalName": "x" * 5000}, settings=settings)
-    assert len(event[1]["principalName"]) == limit
 
 
 def test_pending_events_flush_before_agent_shutdown(instrumented, tls_server, pki):
@@ -848,7 +827,9 @@ def test_library_warnings_do_not_drop_certificate_data(instrumented, tls_server,
     assert connection["principalName"].startswith("CN=")
     (certificate,) = instrumented.events("SSLPeerCertificate")
     assert certificate["principalName"] == connection["principalName"]
-    if label != "huge_name":
+    if label == "huge_name":
+        assert len(certificate["principalName"]) == external_ssl.MAX_ATTRIBUTE_LENGTH
+    else:
         assert certificate["keyAlgorithm"] == {"ed25519": "Ed25519", "ed448": "Ed448"}[label]
         assert "keySize" not in certificate
 

@@ -32,7 +32,6 @@ import time
 from functools import cache
 
 from newrelic.api.application import application_instance
-from newrelic.api.transaction import record_custom_event
 from newrelic.common.agent_http import AGENT_SSL_CONTEXTS
 from newrelic.common.object_wrapper import wrap_function_wrapper
 from newrelic.common.system_info import gethostname
@@ -44,6 +43,8 @@ CONNECTION_EVENT = "SSLConnectionDetails"
 CERTIFICATE_EVENT = "SSLPeerCertificate"
 DEDUP_SECONDS = 3600.0
 MAX_EVENTS_PER_HOUR = 100
+# Certificate names longer than the default 255 character attribute limit would be cut into wrong data.
+MAX_ATTRIBUTE_LENGTH = 4095
 FLUSH_DELAY_SECONDS = 1.0
 MAX_RETRY_DELAY_SECONDS = 60.0
 
@@ -445,6 +446,7 @@ class _Inventory:
             or settings.high_security
             or not settings.collect_custom_events
             or not settings.custom_insights_events.enabled
+            or not application.enabled
         ):
             return
 
@@ -492,7 +494,7 @@ class _Inventory:
 
     def _record(self, event_type, attributes, application):
         try:
-            record_custom_event(event_type, attributes, application=application)
+            application.record_custom_event(event_type, attributes, max_value_length=MAX_ATTRIBUTE_LENGTH)
         except Exception:
             self._debug_once("TLS instrumentation could not record an event.")
 

@@ -576,12 +576,12 @@ class Agent:
 
         application.record_dimensional_metrics(metrics)
 
-    def record_custom_event(self, app_name, event_type, params):
+    def record_custom_event(self, app_name, event_type, params, max_value_length=None):
         application = self._applications.get(app_name, None)
         if application is None or not application.active:
             return
 
-        application.record_custom_event(event_type, params)
+        application.record_custom_event(event_type, params, max_value_length=max_value_length)
 
     def record_ml_event(self, app_name, event_type, params):
         application = self._applications.get(app_name, None)

@@ -34,15 +34,15 @@ from cryptography import x509
 
 import newrelic.config
 from newrelic.api.application import application_instance
-from newrelic.hooks import stdlib_ssl
+from newrelic.hooks import external_ssl
 
 HOST = "127.0.0.1"
 PEER = {"language": "python"}
 
 
 def disable_cryptography(monkeypatch):
-    monkeypatch.setattr(stdlib_ssl, "_x509", None)
-    monkeypatch.setattr(stdlib_ssl, "_x509_checked", True)
+    monkeypatch.setattr(external_ssl, "_x509", None)
+    monkeypatch.setattr(external_ssl, "_x509_checked", True)
 
 
 def wait_for(condition, timeout=10):
@@ -227,8 +227,8 @@ def test_event_cap_per_hour(instrumented, tls_server, pki):
 
 
 def test_default_limits():
-    assert stdlib_ssl.MAX_EVENTS_PER_HOUR == 100
-    assert stdlib_ssl.DEDUP_SECONDS == 3600.0
+    assert external_ssl.MAX_EVENTS_PER_HOUR == 100
+    assert external_ssl.DEDUP_SECONDS == 3600.0
 
 
 def test_long_subject_survives_intact(instrumented, tls_server, pki):
@@ -254,7 +254,7 @@ def test_agent_traffic_is_excluded(instrumented, tls_server, pki, monkeypatch, e
     else:
         monkeypatch.setattr(global_settings.infinite_tracing, "_trace_observer_host", "collector.example.test")
 
-    monkeypatch.setattr(stdlib_ssl, "_agent_hosts_cache", (0.0, frozenset()))
+    monkeypatch.setattr(external_ssl, "_agent_hosts_cache", (0.0, frozenset()))
     fetch_as(port, pki.ec.cert, "collector.example.test")
     assert instrumented.events("SSLConnectionDetails") == []
 
@@ -295,12 +295,12 @@ def test_real_path_from_environment(tmp_path):
 
 def test_disabled_installs_nothing(tls_settings, monkeypatch):
     originals = {cls: cls.__dict__["do_handshake"] for cls in (ssl.SSLSocket, ssl.SSLObject)}
-    monkeypatch.setattr(stdlib_ssl, "_inventory", None)
+    monkeypatch.setattr(external_ssl, "_inventory", None)
     monkeypatch.setattr(tls_settings.global_settings.tls_instrumentation, "enabled", False)
 
-    stdlib_ssl.instrument_ssl(ssl)
+    external_ssl.instrument_ssl(ssl)
 
-    assert stdlib_ssl._inventory is None
+    assert external_ssl._inventory is None
     for cls, original in originals.items():
         assert cls.__dict__["do_handshake"] is original
 
@@ -308,12 +308,12 @@ def test_disabled_installs_nothing(tls_settings, monkeypatch):
 def test_disabled_records_nothing(tls_settings, tls_server, pki, monkeypatch):
     from testing_support.fixtures import core_application_stats_engine
 
-    monkeypatch.setattr(stdlib_ssl, "_inventory", None)
+    monkeypatch.setattr(external_ssl, "_inventory", None)
     monkeypatch.setattr(tls_settings.global_settings.tls_instrumentation, "enabled", False)
     stats = core_application_stats_engine(None)
     stats.reset_stats(stats.settings)
 
-    stdlib_ssl.instrument_ssl(ssl)
+    external_ssl.instrument_ssl(ssl)
     fetch(tls_server(pki.ec), pki.ec.cert)
 
     assert stats.custom_events.num_samples == 0
@@ -324,7 +324,7 @@ def test_ssl_hook_is_registered(monkeypatch):
     monkeypatch.setattr(newrelic.config, "_process_module_definition", lambda *args: registered.append(args))
     newrelic.config._process_module_builtin_defaults()
 
-    assert ("ssl", "newrelic.hooks.stdlib_ssl", "instrument_ssl") in registered
+    assert ("ssl", "newrelic.hooks.external_ssl", "instrument_ssl") in registered
 
 
 def test_high_security_records_nothing(instrumented, tls_server, pki, monkeypatch):
@@ -370,7 +370,7 @@ def test_recording_failure_does_not_raise(instrumented, tls_server, pki, monkeyp
     def explode(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(stdlib_ssl, "record_custom_event", explode)
+    monkeypatch.setattr(external_ssl, "record_custom_event", explode)
     assert fetch(tls_server(pki.ec), pki.ec.cert) == b"ok"
 
     instrumented.inventory.flush()
@@ -380,7 +380,7 @@ def test_unparseable_certificate_still_records_connection(instrumented, tls_serv
     def explode(*args, **kwargs):
         raise ValueError("bad certificate")
 
-    monkeypatch.setattr(stdlib_ssl, "_fields_from_der", explode)
+    monkeypatch.setattr(external_ssl, "_fields_from_der", explode)
     fetch(tls_server(pki.ec), pki.ec.cert)
 
     (connection,) = instrumented.events("SSLConnectionDetails")
@@ -395,8 +395,8 @@ def test_unparseable_certificate_without_stdlib_data_records_connection_only(
     def explode(*args, **kwargs):
         raise ValueError("bad certificate")
 
-    monkeypatch.setattr(stdlib_ssl, "_fields_from_der", explode)
-    monkeypatch.setattr(stdlib_ssl, "_fields_from_stdlib_dict", explode)
+    monkeypatch.setattr(external_ssl, "_fields_from_der", explode)
+    monkeypatch.setattr(external_ssl, "_fields_from_stdlib_dict", explode)
     fetch(tls_server(pki.ec), pki.ec.cert)
 
     (connection,) = instrumented.events("SSLConnectionDetails")
@@ -537,7 +537,7 @@ def test_retry_backs_off_while_the_application_is_inactive(instrumented, tls_ser
             inventory._pending = []
         return handed_over
 
-    monkeypatch.setattr(stdlib_ssl.time, "sleep", fake_sleep)
+    monkeypatch.setattr(external_ssl.time, "sleep", fake_sleep)
     monkeypatch.setattr(inventory, "flush", fake_flush)
     inventory._run()
 
@@ -591,10 +591,10 @@ def test_fallback_writes_dotted_oids_like_cryptography(instrumented, tls_server,
 def test_key_size_is_only_set_for_rsa_and_ec():
     from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed25519, rsa
 
-    assert stdlib_ssl._key_info(rsa.generate_private_key(65537, 2048).public_key()) == ("RSA", 2048)
-    assert stdlib_ssl._key_info(ec.generate_private_key(ec.SECP384R1()).public_key()) == ("EC", 384)
-    assert stdlib_ssl._key_info(dsa.generate_private_key(2048).public_key()) == ("DSA", None)
-    assert stdlib_ssl._key_info(ed25519.Ed25519PrivateKey.generate().public_key()) == ("Ed25519", None)
+    assert external_ssl._key_info(rsa.generate_private_key(65537, 2048).public_key()) == ("RSA", 2048)
+    assert external_ssl._key_info(ec.generate_private_key(ec.SECP384R1()).public_key()) == ("EC", 384)
+    assert external_ssl._key_info(dsa.generate_private_key(2048).public_key()) == ("DSA", None)
+    assert external_ssl._key_info(ed25519.Ed25519PrivateKey.generate().public_key()) == ("Ed25519", None)
 
 
 @pytest.mark.parametrize(
@@ -609,7 +609,7 @@ def test_key_size_is_only_set_for_rsa_and_ec():
     ],
 )
 def test_fallback_dn_formatting(rdns, expected):
-    assert stdlib_ssl._dn_text(rdns) == expected
+    assert external_ssl._dn_text(rdns) == expected
 
 
 GOLDEN_CERT = Path(__file__).parent / "golden-dn-cert.pem"
@@ -618,18 +618,18 @@ GOLDEN_NAME = "OU=Dept+CN=localhost,O=Caf\u00e9,emailAddress=a@x.test,C=US"
 
 def test_golden_name_with_cryptography():
     der = ssl.PEM_cert_to_DER_cert(GOLDEN_CERT.read_text())
-    assert stdlib_ssl._fields_from_der(x509, der)["principalName"] == GOLDEN_NAME
+    assert external_ssl._fields_from_der(x509, der)["principalName"] == GOLDEN_NAME
 
 
 def test_golden_name_with_fallback():
     info = ssl._ssl._test_decode_cert(str(GOLDEN_CERT))
-    assert stdlib_ssl._dn_text(info["subject"]) == GOLDEN_NAME
+    assert external_ssl._dn_text(info["subject"]) == GOLDEN_NAME
 
 
 def test_golden_name_through_agent_hooks(instrumented, monkeypatch):
     der = ssl.PEM_cert_to_DER_cert(GOLDEN_CERT.read_text())
     recorded = []
-    monkeypatch.setattr(stdlib_ssl, "record_custom_event", lambda *args, **kwargs: recorded.append(args))
+    monkeypatch.setattr(external_ssl, "record_custom_event", lambda *args, **kwargs: recorded.append(args))
     instrumented.inventory._pending.append((HOST, 443, "TLSv1.3", "TLS_AES_256_GCM_SHA384", [der], None, None))
     instrumented.inventory.flush()
 
@@ -691,7 +691,7 @@ def test_pending_events_flush_before_agent_shutdown(instrumented, tls_server, pk
     def fake_shutdown():
         order.append(instrumented.stats.custom_events.num_samples)
 
-    stdlib_ssl._flush_before_shutdown(fake_shutdown, None, (), {})
+    external_ssl._flush_before_shutdown(fake_shutdown, None, (), {})
     assert order == [2]
 
 
@@ -703,26 +703,26 @@ def test_nothing_is_parsed_once_both_caps_are_reached(instrumented, tls_server, 
     def explode(*args, **kwargs):
         raise AssertionError("parsed after caps were reached")
 
-    monkeypatch.setattr(stdlib_ssl, "_peer", explode)
+    monkeypatch.setattr(external_ssl, "_peer", explode)
     instrumented.inventory.observe(SimpleNamespace())
     assert instrumented.inventory._exhausted()
 
 
 def test_agent_hosts_are_cached(instrumented, monkeypatch):
     calls = []
-    monkeypatch.setattr(stdlib_ssl, "_compute_agent_hosts", lambda: calls.append(1) or {"a.test"})
-    monkeypatch.setattr(stdlib_ssl, "_agent_hosts_cache", (0.0, frozenset()))
+    monkeypatch.setattr(external_ssl, "_compute_agent_hosts", lambda: calls.append(1) or {"a.test"})
+    monkeypatch.setattr(external_ssl, "_agent_hosts_cache", (0.0, frozenset()))
 
-    assert stdlib_ssl._agent_hosts() == {"a.test"}
-    assert stdlib_ssl._agent_hosts() == {"a.test"}
+    assert external_ssl._agent_hosts() == {"a.test"}
+    assert external_ssl._agent_hosts() == {"a.test"}
     assert calls == [1]
 
 
 def test_agent_http_client_is_excluded_by_context_before_a_session_exists(instrumented, tls_server, pki, monkeypatch):
     from newrelic.common.agent_http import HttpClient
 
-    monkeypatch.setattr(stdlib_ssl, "_compute_agent_hosts", set)
-    monkeypatch.setattr(stdlib_ssl, "_agent_hosts_cache", (0.0, frozenset()))
+    monkeypatch.setattr(external_ssl, "_compute_agent_hosts", set)
+    monkeypatch.setattr(external_ssl, "_agent_hosts_cache", (0.0, frozenset()))
     port = tls_server(pki.ec)
 
     client = HttpClient(HOST, port=port, ca_bundle_path=pki.ec.cert)
@@ -757,15 +757,15 @@ def test_agent_http_client_is_excluded_by_context_before_a_session_exists(instru
     ],
 )
 def test_key_exchange_group_names(reported, expected):
-    assert stdlib_ssl._key_exchange_group(SimpleNamespace(group=lambda: reported)) == expected
+    assert external_ssl._key_exchange_group(SimpleNamespace(group=lambda: reported)) == expected
 
 
 def test_key_exchange_group_is_omitted_when_unavailable_or_failing():
     def fail():
         raise ssl.SSLError("no group")
 
-    assert stdlib_ssl._key_exchange_group(SimpleNamespace()) is None
-    assert stdlib_ssl._key_exchange_group(SimpleNamespace(group=fail)) is None
+    assert external_ssl._key_exchange_group(SimpleNamespace()) is None
+    assert external_ssl._key_exchange_group(SimpleNamespace(group=fail)) is None
 
 
 @pytest.mark.skipif(not hasattr(ssl.SSLSocket, "group"), reason="ssl group() needs Python 3.15")
@@ -773,11 +773,11 @@ def test_key_exchange_group_recorded_from_a_real_handshake(instrumented, tls_ser
     fetch(tls_server(pki.ec), pki.ec.cert)
 
     (connection,) = instrumented.events("SSLConnectionDetails")
-    assert connection["keyExchangeGroup"] in stdlib_ssl._GROUP_NAMES.values()
+    assert connection["keyExchangeGroup"] in external_ssl._GROUP_NAMES.values()
 
 
 def test_reported_key_exchange_group_reaches_the_event(instrumented, tls_server, pki, monkeypatch):
-    monkeypatch.setattr(stdlib_ssl, "_key_exchange_group", lambda sslobj: "x25519")
+    monkeypatch.setattr(external_ssl, "_key_exchange_group", lambda sslobj: "x25519")
     fetch(tls_server(pki.ec), pki.ec.cert)
 
     (connection,) = instrumented.events("SSLConnectionDetails")
@@ -794,12 +794,12 @@ def thread_errors(monkeypatch):
 def test_flush_thread_survives_an_exception(instrumented, tls_server, pki, monkeypatch, thread_errors, capfd):
     inventory = instrumented.inventory
     inventory.delay = 0.01
-    working = stdlib_ssl.application_instance
+    working = external_ssl.application_instance
 
     def explode(*args, **kwargs):
         raise RuntimeError("no application")
 
-    monkeypatch.setattr(stdlib_ssl, "application_instance", explode)
+    monkeypatch.setattr(external_ssl, "application_instance", explode)
     port = tls_server(pki.ec)
     fetch(port, pki.ec.cert)
 
@@ -808,7 +808,7 @@ def test_flush_thread_survives_an_exception(instrumented, tls_server, pki, monke
     assert thread_errors == []
     assert "Traceback" not in capfd.readouterr().err
 
-    monkeypatch.setattr(stdlib_ssl, "application_instance", working)
+    monkeypatch.setattr(external_ssl, "application_instance", working)
     fetch_as(port, pki.ec.cert, "second.example.test")
 
     assert wait_for(lambda: inventory._thread is None and not inventory._pending), "a new flush thread did not finish"
@@ -823,14 +823,14 @@ def test_flush_thread_logs_a_failure_once(instrumented, tls_server, pki, monkeyp
     def explode(*args, **kwargs):
         raise RuntimeError("no application")
 
-    monkeypatch.setattr(stdlib_ssl, "application_instance", explode)
+    monkeypatch.setattr(external_ssl, "application_instance", explode)
     port = tls_server(pki.ec)
-    with caplog.at_level("DEBUG", logger=stdlib_ssl._logger.name):
+    with caplog.at_level("DEBUG", logger=external_ssl._logger.name):
         for index in range(3):
             fetch_as(port, pki.ec.cert, f"host{index}.example.test")
             assert wait_for(lambda: inventory._thread is None)
 
-    assert len([r for r in caplog.records if r.name == stdlib_ssl._logger.name]) == 1
+    assert len([r for r in caplog.records if r.name == external_ssl._logger.name]) == 1
     assert thread_errors == []
 
 
@@ -855,13 +855,13 @@ def test_library_warnings_do_not_drop_certificate_data(instrumented, tls_server,
 
 
 def test_warning_raised_while_parsing_does_not_drop_the_certificate(instrumented, tls_server, pki, monkeypatch):
-    real = stdlib_ssl._key_info
+    real = external_ssl._key_info
 
     def warns(key):
         warnings.warn("a library warning", UserWarning, stacklevel=2)
         return real(key)
 
-    monkeypatch.setattr(stdlib_ssl, "_key_info", warns)
+    monkeypatch.setattr(external_ssl, "_key_info", warns)
     fetch(tls_server(pki.ec), pki.ec.cert)
 
     (connection,) = events_under_error_warnings(instrumented, "SSLConnectionDetails")
@@ -887,13 +887,13 @@ def test_unimportable_cryptography_falls_back_to_the_stdlib(
     real_import = builtins.__import__
 
     def failing_import(name, namespace=None, *args, **kwargs):
-        if name.split(".")[0] == "cryptography" and (namespace or {}).get("__name__") == stdlib_ssl.__name__:
+        if name.split(".")[0] == "cryptography" and (namespace or {}).get("__name__") == external_ssl.__name__:
             raise failure
         return real_import(name, namespace, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", failing_import)
     port = tls_server(pki.multi)
-    with caplog.at_level("DEBUG", logger=stdlib_ssl._logger.name):
+    with caplog.at_level("DEBUG", logger=external_ssl._logger.name):
         fetch(port, pki.multi.cert)
         fetch_as(port, pki.multi.cert, "second.example.test")
         connections = instrumented.events("SSLConnectionDetails")
@@ -906,11 +906,11 @@ def test_unimportable_cryptography_falls_back_to_the_stdlib(
 
 
 def test_cryptography_is_imported_on_first_use(instrumented, tls_server, pki):
-    assert stdlib_ssl._x509_checked is False
+    assert external_ssl._x509_checked is False
 
     fetch(tls_server(pki.ec), pki.ec.cert)
-    assert stdlib_ssl._x509_checked is False
+    assert external_ssl._x509_checked is False
     instrumented.events("SSLConnectionDetails")
 
-    assert stdlib_ssl._x509_checked is True
-    assert stdlib_ssl._x509 is x509
+    assert external_ssl._x509_checked is True
+    assert external_ssl._x509 is x509

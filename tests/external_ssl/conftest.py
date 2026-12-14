@@ -29,7 +29,7 @@ from testing_support.fixtures import (
 
 from newrelic.api.application import application_instance
 from newrelic.core.config import global_settings
-from newrelic.hooks import stdlib_ssl
+from newrelic.hooks import external_ssl
 
 cryptography = pytest.importorskip("cryptography")
 
@@ -45,7 +45,7 @@ _default_settings = {
 }
 
 collector_agent_registration = collector_agent_registration_fixture(
-    app_name="Python Agent Test (stdlib_ssl)", default_settings=_default_settings
+    app_name="Python Agent Test (external_ssl)", default_settings=_default_settings
 )
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
@@ -229,17 +229,17 @@ def tls_settings(collector_agent_registration, monkeypatch):
 @pytest.fixture
 def instrumented(tls_settings, monkeypatch):
     originals = {cls: cls.do_handshake for cls in (ssl.SSLSocket, ssl.SSLObject)}
-    monkeypatch.setattr(stdlib_ssl, "_inventory", None)
-    monkeypatch.setattr(stdlib_ssl, "_agent_hosts_cache", (0.0, frozenset()))
+    monkeypatch.setattr(external_ssl, "_inventory", None)
+    monkeypatch.setattr(external_ssl, "_agent_hosts_cache", (0.0, frozenset()))
 
     stats = core_application_stats_engine(None)
     stats.reset_stats(stats.settings)
 
-    monkeypatch.setattr(stdlib_ssl, "_x509", None)
-    monkeypatch.setattr(stdlib_ssl, "_x509_checked", False)
+    monkeypatch.setattr(external_ssl, "_x509", None)
+    monkeypatch.setattr(external_ssl, "_x509_checked", False)
 
-    stdlib_ssl.instrument_ssl(ssl)
-    inventory = stdlib_ssl._inventory
+    external_ssl.instrument_ssl(ssl)
+    inventory = external_ssl._inventory
     inventory.delay = 3600.0
 
     collected = {}

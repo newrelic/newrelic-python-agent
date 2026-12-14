@@ -121,7 +121,7 @@ jobs:
       - name: Set Up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           architecture: x64
 
       - name: Download Coverage Artifacts
@@ -165,7 +165,7 @@ jobs:
       - name: Set Up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           architecture: x64
 
       - name: Download Results Artifacts
@@ -366,8 +366,8 @@ jobs:
 
       - name: Install Python
         run: |
-          uv python install -f 3.13 3.14 3.14t
-          uv python install -f --default 3.13
+          uv python install -f 3.13 3.14 3.15 3.14t 3.15t
+          uv python install -f --default 3.14
 
       - name: Install Dependencies
         run: |
@@ -453,9 +453,11 @@ jobs:
           uv python install -f \
             cpython-3.13-windows-aarch64-none \
             cpython-3.14-windows-aarch64-none \
-            cpython-3.14t-windows-aarch64-none
+            cpython-3.15-windows-aarch64-none \
+            cpython-3.14t-windows-aarch64-none \
+            cpython-3.15t-windows-aarch64-none
           uv python install -f --default \
-            cpython-3.13-windows-aarch64-none
+            cpython-3.14-windows-aarch64-none
 
       - name: Install Dependencies
         run: |

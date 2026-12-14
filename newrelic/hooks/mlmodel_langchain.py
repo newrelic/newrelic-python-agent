@@ -33,6 +33,10 @@ LANGCHAIN_VERSION = get_package_version("langchain")
 EXCEPTION_HANDLING_FAILURE_LOG_MESSAGE = "Exception occurred in langchain instrumentation: While reporting an exception in langchain, another exception occurred. Report this issue to New Relic Support.\n%s"
 RECORD_EVENTS_FAILURE_LOG_MESSAGE = "Exception occurred in langchain instrumentation: Failed to record LLM events. Report this issue to New Relic Support.\n%s"
 VECTORSTORE_CLASSES = {
+    "langchain_community.vectorstores.vikingdb": "VikingDB",
+    "langchain_community.vectorstores.jaguar": "Jaguar",
+    "langchain_community.vectorstores.falkordb_vector": "FalkorDBVector",
+    "langchain_community.graph_vectorstores.cassandra": "CassandraGraphVectorStore",
     "langchain_community.vectorstores.aerospike": "Aerospike",
     "langchain_community.vectorstores.alibabacloud_opensearch": "AlibabaCloudOpenSearch",
     "langchain_community.vectorstores.analyticdb": "AnalyticDB",
@@ -69,6 +73,7 @@ VECTORSTORE_CLASSES = {
     "langchain_community.vectorstores.hippo": "Hippo",
     "langchain_community.vectorstores.hologres": "Hologres",
     "langchain_community.vectorstores.infinispanvs": "InfinispanVS",
+    "langchain_core.vectorstores.in_memory": "InMemoryVectorStore",
     "langchain_community.vectorstores.inmemory": "InMemoryVectorStore",
     "langchain_community.vectorstores.kdbai": "KDBAI",
     "langchain_community.vectorstores.kinetica": "Kinetica",
@@ -82,7 +87,7 @@ VECTORSTORE_CLASSES = {
     "langchain_community.vectorstores.milvus": "Milvus",
     "langchain_community.vectorstores.momento_vector_index": "MomentoVectorIndex",
     "langchain_community.vectorstores.mongodb_atlas": "MongoDBAtlasVectorSearch",
-    "langchain_community.vectorstores.myscale": "MyScale",
+    "langchain_community.vectorstores.myscale": ["MyScale", "MyScaleWithoutJSON"],
     "langchain_community.vectorstores.neo4j_vector": "Neo4jVector",
     "langchain_community.vectorstores.thirdai_neuraldb": ["NeuralDBClientVectorStore", "NeuralDBVectorStore"],
     "langchain_community.vectorstores.nucliadb": "NucliaDB",
@@ -1551,9 +1556,10 @@ def instrument_langchain_chains_base(module):
 
 def instrument_langchain_vectorstore_similarity_search(module):
     def _instrument_class(module, vector_class):
-        if hasattr(getattr(module, vector_class, ""), "similarity_search"):
+        cls = getattr(module, vector_class, "")
+        if hasattr(cls, "similarity_search") and not hasattr(cls.similarity_search, "_nr_wrapper"):
             wrap_function_wrapper(module, f"{vector_class}.similarity_search", wrap_similarity_search)
-        if hasattr(getattr(module, vector_class, ""), "asimilarity_search"):
+        if hasattr(cls, "asimilarity_search") and not hasattr(cls.asimilarity_search, "_nr_wrapper"):
             wrap_function_wrapper(module, f"{vector_class}.asimilarity_search", wrap_asimilarity_search)
 
     vector_classes = VECTORSTORE_CLASSES.get(module.__name__)

@@ -27,9 +27,8 @@ permissions:
   contents: read
 
 jobs:
-  # Upload Trivy data
   trivy:
-    name: Scan for Vulnerabilities and Upload Results
+    name: Trivy Scan
     if: success() || failure() # Does not run on cancelled workflows
     runs-on: ubuntu-24.04
     permissions:
@@ -48,7 +47,6 @@ jobs:
             github.com:443
             mirror.gcr.io:443
 
-      # Git Checkout
       - name: Checkout Code
         uses: actions/checkout@v7.0.1
         with:

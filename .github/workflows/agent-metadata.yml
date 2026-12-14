@@ -77,20 +77,22 @@ concurrency:
 
 jobs:
   send-agent-metadata:
+    name: Send Agent Metadata
     runs-on: ubuntu-latest
-    environment: pypi
+    environment: agent-metadata
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.22.4
+        uses: step-security/harden-runner@v2.23.0
         with:
           disable-sudo: true
           egress-policy: audit
-      - name: Send agent metadata
-        uses: newrelic/agent-metadata-action/send-metadata@v1.7.1
+
+      - name: Send Agent Metadata
+        uses: newrelic/agent-metadata-action/send-metadata@v1.7.2
         with:
           newrelic-client-id: ${{ secrets.FC_SYS_ID_CLIENT_ID }}
           newrelic-private-key: ${{ secrets.FC_SYS_ID_PR_KEY }}
-          newrelic-license-key: ${{ secrets.AGENT_METADATA_ACTION_LICENSE_KEY }} # action owning team license key
+          newrelic-license-key: ${{ secrets.AGENT_METADATA_ACTION_LICENSE_KEY }} # Organization wide license key
           agent-type: ${{ inputs.agent-type }}
           version: ${{ inputs.version }}
           git-ref: ${{ inputs.git-ref }}

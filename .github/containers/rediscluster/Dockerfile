@@ -20,6 +20,7 @@ bind 0.0.0.0
 cluster-enabled yes
 cluster-config-file nodes.conf
 cluster-node-timeout 5000
+cluster-bus-port-protected-mode no
 cluster-preferred-endpoint-type hostname
 appendonly yes
 EOF

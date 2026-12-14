@@ -12,18 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import time
+import logging
 import os
+import time
 from pathlib import Path
 from pprint import pprint
-import logging
 
 from newrelic.api.application import application_instance
 from newrelic.api.time_trace import current_trace
 from newrelic.api.transaction import current_transaction
+from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.common.object_wrapper import wrap_function_wrapper
 from newrelic.common.signature import bind_args
-from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.core.config import global_settings
 
 _logger = logging.getLogger(__name__)
@@ -451,7 +451,9 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
     application = application_instance()
     settings = application.settings or global_settings()
 
-    if settings and not ((settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled) or settings.audit_log_file):
+    if settings and not (
+        (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled) or settings.audit_log_file
+    ):
         return wrapped(*args, **kwargs)
 
     # Manually print the required information to the audit log.
@@ -466,7 +468,7 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
         audit_log_id = application._agent._applications[application.name]._active_session.CLIENT.AUDIT_LOG_ID
     except Exception:
         audit_log_id = None
-    
+
     bound_args = bind_args(wrapped, args, kwargs)
     url = bound_args.get("url")
     request_headers = bound_args.get("headers")
@@ -478,8 +480,7 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
 
     if request_headers:
         request_headers = {
-            k: obfuscate_license_key(v) if k.lower() == "api-key" else v
-            for k, v in request_headers.items()
+            k: obfuscate_license_key(v) if k.lower() == "api-key" else v for k, v in request_headers.items()
         }
 
     result = wrapped(*args, **kwargs)
@@ -496,7 +497,7 @@ def wrap_requests_transport_request(wrapped, instance, args, kwargs):
         if audit_log_id:
             print(f"ID: {audit_log_id!r}", file=audit_log_file)
             print(file=audit_log_file)
-        
+
         print(f"PID: {os.getpid()!r}", file=audit_log_file)
         print(file=audit_log_file)
         print(f"URL: {url!r}", file=audit_log_file)

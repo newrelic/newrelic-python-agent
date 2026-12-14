@@ -21,7 +21,13 @@ from newrelic.api.background_task import background_task
 @pytest.mark.parametrize(
     "discriminant_analysis_model_name", ["LinearDiscriminantAnalysis", "QuadraticDiscriminantAnalysis"]
 )
-def test_model_methods_wrapped_in_function_trace(discriminant_analysis_model_name, run_discriminant_analysis_model):
+def test_model_methods_wrapped_in_function_trace(
+    discriminant_analysis_model_name, run_discriminant_analysis_model, sklearn_version
+):
+    # Before v1.6, `QDA.predict_log_proba` calls `predict_proba`.
+    # `QDA.predict_proba` calls `predict_log_proba` in v1.6+.
+    qda_proba_count, qda_log_proba_count = (2, 1) if sklearn_version < (1, 6) else (1, 2)
+
     expected_scoped_metrics = {
         "LinearDiscriminantAnalysis": [
             ("Function/MLModel/Sklearn/Named/LinearDiscriminantAnalysis.fit", 1),
@@ -32,8 +38,8 @@ def test_model_methods_wrapped_in_function_trace(discriminant_analysis_model_nam
         "QuadraticDiscriminantAnalysis": [
             ("Function/MLModel/Sklearn/Named/QuadraticDiscriminantAnalysis.fit", 1),
             ("Function/MLModel/Sklearn/Named/QuadraticDiscriminantAnalysis.predict", 1),
-            ("Function/MLModel/Sklearn/Named/QuadraticDiscriminantAnalysis.predict_proba", 1),
-            ("Function/MLModel/Sklearn/Named/QuadraticDiscriminantAnalysis.predict_log_proba", 2),
+            ("Function/MLModel/Sklearn/Named/QuadraticDiscriminantAnalysis.predict_proba", qda_proba_count),
+            ("Function/MLModel/Sklearn/Named/QuadraticDiscriminantAnalysis.predict_log_proba", qda_log_proba_count),
         ],
     }
 

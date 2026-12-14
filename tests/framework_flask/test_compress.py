@@ -12,10 +12,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import platform
+import sys
+
+import pytest
 from testing_support.fixtures import override_application_settings
 from testing_support.validators.validate_code_level_metrics import validate_code_level_metrics
 from testing_support.validators.validate_transaction_errors import validate_transaction_errors
 from testing_support.validators.validate_transaction_metrics import validate_transaction_metrics
+
+# PyPy 3.12 (8.0.1) raises BufferError when closing a BytesIO with live exports.
+# This is an issue outside of our instrumentation and did not occur on PyPy 3.11 (7.3.23).
+xfail_pypy_bytesio_close = pytest.mark.xfail(
+    platform.python_implementation() == "PyPy" and sys.version_info >= (3, 12),
+    reason="PyPy 3.12 (8.0.1) BytesIO.close() raises BufferError",
+    strict=True,
+)
 
 
 def target_application():
@@ -71,6 +83,7 @@ def test_html_insertion_flask_middleware():
 
 
 @override_application_settings(_test_html_insertion_settings)
+@xfail_pypy_bytesio_close
 def test_html_inserted_for_html_served_from_file():
     application = target_application()
     headers = {"Accept-Encoding": "gzip"}
@@ -128,6 +141,7 @@ def test_html_insertion_named_attachment_header_flask_middleware():
 
 
 @override_application_settings(_test_html_insertion_settings)
+@xfail_pypy_bytesio_close
 def test_text_served_from_file():
     application = target_application()
     response = application.get("/text_served_from_file", status=200)

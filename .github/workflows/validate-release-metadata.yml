@@ -256,6 +256,17 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
 
+      # setuptools-scm needs each release tag on a unique commit, or `git describe` returns an ambiguous version.
+      - name: Validate Release Commit Has No Other Release Tag
+        run: |
+          other_tags="$(git tag --points-at HEAD --list 'v*' | grep -vxF "${TAG}" || true)"
+          if [ -n "${other_tags}" ]; then
+            echo "::error::Commit $(git rev-parse --short HEAD) is already tagged ${other_tags//$'\n'/, }. Each release needs a new commit, or setuptools-scm cannot determine the version."
+            exit 1
+          fi
+        env:
+          TAG: ${{ inputs.tag }}
+
       - name: Validate Release is Not Already Published
         run: |
           if [ "${RELEASE_EXISTS}" = "true" ] && [ "${IS_DRAFT}" != "true" ]; then

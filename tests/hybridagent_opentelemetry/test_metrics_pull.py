@@ -19,8 +19,8 @@
 # - ObservableGauge
 
 from opentelemetry.metrics import Observation
-from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
 from testing_support.validators.validate_log_events_outside_transaction import validate_log_events_outside_transaction
+from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
 
 
 @validate_otel_dimensional_metrics(
@@ -49,9 +49,16 @@ def test_observable_counter_float_values(meter_provider):
 
 
 _test_observable_counter_invalid_values_events = [
-    {"message": "Callback returned a non-finite value inf for instrument test_observable_counter_invalid_values, ignoring measurement.", "level": "WARNING"},
-    {"message": "Callback returned a non-finite value nan for instrument test_observable_counter_invalid_values, ignoring measurement.", "level": "WARNING"},
+    {
+        "message": "Callback returned a non-finite value inf for instrument test_observable_counter_invalid_values, ignoring measurement.",
+        "level": "WARNING",
+    },
+    {
+        "message": "Callback returned a non-finite value nan for instrument test_observable_counter_invalid_values, ignoring measurement.",
+        "level": "WARNING",
+    },
 ]
+
 
 # The SDK drops non-finite values on an ObservableCounter, but keeps negative ones.
 # Also use this test to test that logs emitted by the OpenTelemetry SDK are
@@ -96,9 +103,16 @@ def test_observable_up_down_counter(meter_provider):
 
 
 _test_observable_up_down_counter_invalid_values_events = [
-    {"message": "Callback returned a non-finite value inf for instrument test_observable_up_down_counter_invalid_values, ignoring measurement.", "level": "WARNING"},
-    {"message": "Callback returned a non-finite value nan for instrument test_observable_up_down_counter_invalid_values, ignoring measurement.", "level": "WARNING"},
+    {
+        "message": "Callback returned a non-finite value inf for instrument test_observable_up_down_counter_invalid_values, ignoring measurement.",
+        "level": "WARNING",
+    },
+    {
+        "message": "Callback returned a non-finite value nan for instrument test_observable_up_down_counter_invalid_values, ignoring measurement.",
+        "level": "WARNING",
+    },
 ]
+
 
 # The SDK drops non-finite values on an ObservableUpDownCounter.
 # Also use this test to test that logs emitted by the OpenTelemetry SDK are
@@ -134,9 +148,16 @@ def test_observable_gauge(meter_provider):
 
 
 _test_observable_gauge_invalid_values_events = [
-    {"message": "Callback returned a non-finite value inf for instrument test_observable_gauge_invalid_values, ignoring measurement.", "level": "WARNING"},
-    {"message": "Callback returned a non-finite value nan for instrument test_observable_gauge_invalid_values, ignoring measurement.", "level": "WARNING"},
+    {
+        "message": "Callback returned a non-finite value inf for instrument test_observable_gauge_invalid_values, ignoring measurement.",
+        "level": "WARNING",
+    },
+    {
+        "message": "Callback returned a non-finite value nan for instrument test_observable_gauge_invalid_values, ignoring measurement.",
+        "level": "WARNING",
+    },
 ]
+
 
 # The SDK drops non-finite values on an ObservableGauge.
 # Also use this test to test that logs emitted by the OpenTelemetry SDK are

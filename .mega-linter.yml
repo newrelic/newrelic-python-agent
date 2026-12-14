@@ -48,7 +48,7 @@ ENABLE_LINTERS: # If you use ENABLE_LINTERS variable, all other linters will be 
 ACTION_ZIZMOR_UNSECURED_ENV_VARIABLES: ["GITHUB_TOKEN"] # Allow online audits
 ACTION_ZIZMOR_CONFIG_FILE: .github/zizmor.yml
 ACTION_ZIZMOR_ARGUMENTS: ["--persona=pedantic"]
-ACTION_ZIZMOR_PRE_COMMANDS:  # Fix broken zizmor version in megalinter 10.2.0
+ACTION_ZIZMOR_PRE_COMMANDS: # Fix broken zizmor version in megalinter 10.2.0
   - command: pip install zizmor==1.33.1
     cwd: workspace
 PYTHON_DEFAULT_STYLE: ruff

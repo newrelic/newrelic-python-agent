@@ -612,22 +612,21 @@ def test_fallback_dn_formatting(rdns, expected):
     assert external_ssl._dn_text(rdns) == expected
 
 
-GOLDEN_CERT = Path(__file__).parent / "golden-dn-cert.pem"
 GOLDEN_NAME = "OU=Dept+CN=localhost,O=Caf\u00e9,emailAddress=a@x.test,C=US"
 
 
-def test_golden_name_with_cryptography():
-    der = ssl.PEM_cert_to_DER_cert(GOLDEN_CERT.read_text())
+def test_golden_name_with_cryptography(pki):
+    der = ssl.PEM_cert_to_DER_cert(Path(pki.golden_name.cert).read_text())
     assert external_ssl._fields_from_der(x509, der)["principalName"] == GOLDEN_NAME
 
 
-def test_golden_name_with_fallback():
-    info = ssl._ssl._test_decode_cert(str(GOLDEN_CERT))
+def test_golden_name_with_fallback(pki):
+    info = ssl._ssl._test_decode_cert(pki.golden_name.cert)
     assert external_ssl._dn_text(info["subject"]) == GOLDEN_NAME
 
 
-def test_golden_name_through_agent_hooks(instrumented, monkeypatch):
-    der = ssl.PEM_cert_to_DER_cert(GOLDEN_CERT.read_text())
+def test_golden_name_through_agent_hooks(instrumented, pki, monkeypatch):
+    der = ssl.PEM_cert_to_DER_cert(Path(pki.golden_name.cert).read_text())
     recorded = []
     monkeypatch.setattr(external_ssl, "record_custom_event", lambda *args, **kwargs: recorded.append(args))
     instrumented.inventory._pending.append((HOST, 443, "TLSv1.3", "TLS_AES_256_GCM_SHA384", [der], None, None))

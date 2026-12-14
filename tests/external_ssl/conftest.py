@@ -143,6 +143,22 @@ def pki(tmp_path_factory):
     )
     extra_cert = _certificate(extra_name, extra_name, extra_key.public_key(), extra_key, hashes.SHA256())
 
+    golden_key = ec.generate_private_key(ec.SECP256R1())
+    golden_name = x509.Name(
+        [
+            x509.RelativeDistinguishedName([x509.NameAttribute(NameOID.COUNTRY_NAME, "US")]),
+            x509.RelativeDistinguishedName([x509.NameAttribute(NameOID.EMAIL_ADDRESS, "a@x.test")]),
+            x509.RelativeDistinguishedName([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Caf\u00e9")]),
+            x509.RelativeDistinguishedName(
+                [
+                    x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, "Dept"),
+                    x509.NameAttribute(NameOID.COMMON_NAME, "localhost"),
+                ]
+            ),
+        ]
+    )
+    golden_cert = _certificate(golden_name, golden_name, golden_key.public_key(), golden_key, hashes.SHA256())
+
     long_key = ec.generate_private_key(ec.SECP256R1())
     long_name = x509.Name(
         [x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, f"unit-{index:02d}-" + "x" * 50) for index in range(40)]
@@ -176,6 +192,7 @@ def pki(tmp_path_factory):
         ec=_pki_entry(directory, "ec", [ec_cert], ec_key),
         multi=_pki_entry(directory, "multi", [multi_cert], multi_key),
         extra_attributes=_pki_entry(directory, "extra", [extra_cert], extra_key),
+        golden_name=_pki_entry(directory, "golden", [golden_cert], golden_key),
         long=_pki_entry(directory, "long", [long_cert], long_key),
         ed25519=_pki_entry(directory, "ed25519", [ed25519_cert], ed25519_key),
         ed448=_pki_entry(directory, "ed448", [ed448_cert], ed448_key),

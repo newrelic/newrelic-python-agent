@@ -447,7 +447,7 @@ def wrap_get_meter(wrapped, instance, args, kwargs):
     if not application.active:
         # Force application registration if not already active
         application.activate()
-        
+
     settings = application.settings or global_settings()
 
     if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
@@ -463,17 +463,23 @@ def wrap_get_meter(wrapped, instance, args, kwargs):
         from opentelemetry.metrics import set_meter_provider
         try:
             from opentelemetry.sdk.metrics import MeterProvider
+            meter_provider = MeterProvider()
         except ImportError:
-            _logger.warning("OpenTelemetry SDK metrics module not available. Disabling opentelemetry.metrics mode.")
-            settings.opentelemetry.metrics.enabled = False
+            _logger.warning("`opentelemetry-sdk` is not installed. Falling back to NoOpMeterProvider.")
+
+            if application._agent._meter_provider is None:
+                from opentelemetry.metrics import NoOpMeterProvider
+                application._agent._meter_provider = NoOpMeterProvider()
+
+            meter_provider = application._agent._meter_provider
+        except Exception as exc:
+            _logger.debug("Failed to initialize MeterProvider.", exc_info=True)
             return wrapped(*args, **kwargs)
 
-        meter_provider = MeterProvider()
         set_meter_provider(meter_provider)
         bound_args["meter_provider"] = meter_provider
 
-    meter = wrapped(**bound_args)
-    return meter
+    return wrapped(**bound_args)
 
 
 def wrap_requests_transport_request(wrapped, instance, args, kwargs):

@@ -444,6 +444,10 @@ def wrap_get_meter_provider(wrapped, instance, args, kwargs):
 
 def wrap_get_meter(wrapped, instance, args, kwargs):
     application = application_instance()
+    if not application.active:
+        # Force application registration if not already active
+        application.activate()
+        
     settings = application.settings or global_settings()
 
     if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):

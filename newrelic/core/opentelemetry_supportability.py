@@ -24,7 +24,7 @@ import threading
 
 from newrelic.samplers.decorators import data_source_generator
 
-_lock = threading.Lock()
+_lock = threading.RLock()
 _counts = {}
 _values = {}
 

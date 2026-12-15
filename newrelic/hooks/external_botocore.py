@@ -37,7 +37,7 @@ from newrelic.common.signature import bind_args
 from newrelic.core.config import global_settings
 from newrelic.core.database_utils import generate_dynamodb_arn
 
-QUEUE_URL_PATTERN = re.compile(r"https://sqs\.([\w-]+)\.[\w.-]+/(\d+)/([^/]+)")
+QUEUE_URL_PATTERN = re.compile(r"https://sqs\.([a-z]{2,}(?:-[a-z]+)+-\d+)\.[\w.-]+/(\d+)/([^/]+)")
 BOTOCORE_VERSION = get_package_version("botocore")
 
 
@@ -124,7 +124,7 @@ def extract_kinesis_agent_attrs(instance, *args, **kwargs):
             if stream_name and account_id and region:
                 agent_attrs["cloud.platform"] = "aws_kinesis_data_streams"
                 partition = _get_aws_partition(instance, region)
-                agent_attrs["cloud.resource_id"] = f"arn:{partition}:kinesis:{region}:{account_id}:stream/{stream_name}"
+                agent_attrs["cloud.resource_id"] = f"arn:{partition}:kinesis:{region}:{account_id:012d}:stream/{stream_name}"
 
         resource_arn = kwargs.get("ResourceARN", None) or kwargs.get("ConsumerARN", None)
         if resource_arn is not None:
@@ -155,7 +155,7 @@ def extract_firehose_agent_attrs(instance, *args, **kwargs):
                 agent_attrs["cloud.platform"] = "aws_kinesis_delivery_streams"
                 partition = _get_aws_partition(instance, region)
                 agent_attrs["cloud.resource_id"] = (
-                    f"arn:{partition}:firehose:{region}:{account_id}:deliverystream/{stream_name}"
+                    f"arn:{partition}:firehose:{region}:{account_id:012d}:deliverystream/{stream_name}"
                 )
     except Exception:
         _logger.debug("Failed to capture AWS Kinesis Delivery Stream (Firehose) info.", exc_info=True)

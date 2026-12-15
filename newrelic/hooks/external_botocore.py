@@ -124,7 +124,9 @@ def extract_kinesis_agent_attrs(instance, *args, **kwargs):
             if stream_name and account_id and region:
                 agent_attrs["cloud.platform"] = "aws_kinesis_data_streams"
                 partition = _get_aws_partition(instance, region)
-                agent_attrs["cloud.resource_id"] = f"arn:{partition}:kinesis:{region}:{account_id:012d}:stream/{stream_name}"
+                agent_attrs["cloud.resource_id"] = (
+                    f"arn:{partition}:kinesis:{region}:{account_id:012d}:stream/{stream_name}"
+                )
 
         resource_arn = kwargs.get("ResourceARN", None) or kwargs.get("ConsumerARN", None)
         if resource_arn is not None:

@@ -82,7 +82,7 @@ jobs:
     environment: agent-metadata
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.23.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           disable-sudo: true
           egress-policy: audit

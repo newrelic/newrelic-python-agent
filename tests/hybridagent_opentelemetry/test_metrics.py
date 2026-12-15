@@ -19,7 +19,6 @@
 # - Histogram
 # - Gauge
 
-import pytest
 from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
 
 
@@ -80,11 +79,10 @@ def test_up_down_counter_invalid_values(meter_provider):
     up_down_counter.add(2)
 
 
-@pytest.mark.skip("Skipping histogram test temporarily")
 @validate_otel_dimensional_metrics(
     histogram_expected=[
-        ("test_histogram", 2, 30, 10, 20, {}),
-        ("test_histogram", 3, 7, 1, 4, {"attribute_key": "attribute_value"}),
+        ("test_histogram", 2, 30.0, 10.0, 20.0, {}),
+        ("test_histogram", 3, 7.0, 1.0, 4.0, {"attribute_key": "attribute_value"}),
     ]
 )
 def test_histogram(meter_provider):
@@ -98,8 +96,7 @@ def test_histogram(meter_provider):
 
 
 # The SDK drops negative and non-finite amounts on a Histogram.
-@pytest.mark.skip("Skipping histogram test temporarily")
-@validate_otel_dimensional_metrics(histogram_expected=[("test_histogram_invalid_values", 1, 3, 3, 3, {})])
+@validate_otel_dimensional_metrics(histogram_expected=[("test_histogram_invalid_values", 1, 3.0, 3.0, 3.0, {})])
 def test_histogram_invalid_values(meter_provider):
     meter = meter_provider.get_meter("test_meter")
     histogram = meter.create_histogram(name="test_histogram_invalid_values")

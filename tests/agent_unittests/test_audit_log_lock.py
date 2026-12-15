@@ -71,7 +71,13 @@ def test_lock_released_on_exception(tmp_path):
             raise RuntimeError
         # Re-acquiring would deadlock (from another thread) if not released
         done = []
-        t = threading.Thread(target=lambda: [audit_log_lock(fp).__enter__(), done.append(1)])
+
+        def _reacquire():
+            # Exit the lock so it is not left held by this thread after it ends.
+            with audit_log_lock(fp):
+                done.append(1)
+
+        t = threading.Thread(target=_reacquire)
         t.start()
         t.join(timeout=5)
         assert done

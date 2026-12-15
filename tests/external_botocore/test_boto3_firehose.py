@@ -14,19 +14,20 @@
 
 import inspect
 import uuid
+from types import SimpleNamespace
 
 import boto3
 import botocore
 import pytest
 from moto import mock_aws
-from testing_support.aws_partitions import PARTITION_REGION_FIXTURE_PARAMS
+from testing_support.aws_partitions import PARTITION_REGION_FIXTURE_PARAMS, PARTITION_REGIONS
 from testing_support.fixtures import dt_enabled, override_application_settings
 from testing_support.validators.validate_span_events import validate_span_events
 from testing_support.validators.validate_transaction_metrics import validate_transaction_metrics
 
 from newrelic.api.background_task import background_task
 from newrelic.common.package_version_utils import get_package_version_tuple
-from newrelic.hooks.external_botocore import CUSTOM_TRACE_POINTS
+from newrelic.hooks.external_botocore import CUSTOM_TRACE_POINTS, extract_firehose_agent_attrs
 
 MOTO_VERSION = get_package_version_tuple("moto")
 BOTOCORE_VERSION = get_package_version_tuple("boto3")
@@ -137,6 +138,22 @@ def test_firehose(firehose_client, firehose_destination):
         _exercise_firehose(client, firehose_destination)
 
     _test()
+
+
+@pytest.mark.parametrize("region,partition", PARTITION_REGIONS)
+def test_firehose_agent_attrs_partition_from_region(region, partition):
+    # A client without meta.partition makes the agent derive the partition from the region.
+    instance = SimpleNamespace(_client_config=SimpleNamespace(region_name=region))
+
+    @override_application_settings({"cloud.aws.account_id": 12345678901})
+    @background_task()
+    def _test():
+        return extract_firehose_agent_attrs(instance, DeliveryStreamName=TEST_STREAM)
+
+    assert _test() == {
+        "cloud.platform": "aws_kinesis_delivery_streams",
+        "cloud.resource_id": f"arn:{partition}:firehose:{region}:012345678901:deliverystream/{TEST_STREAM}",
+    }
 
 
 def _exercise_firehose(client, firehose_destination):

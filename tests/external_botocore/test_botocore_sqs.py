@@ -167,6 +167,10 @@ def test_sqs_malformed():
         pytest.param("https://sqs.cn-north-1.amazonaws.com.cn/123456789012/my-queue", "cn-north-1", id="aws-cn"),
         pytest.param("https://sqs.us-gov-west-1.amazonaws.com/123456789012/my-queue", "us-gov-west-1", id="aws-us-gov"),
         pytest.param("https://sqs.us-east-1.api.aws/123456789012/my-queue", "us-east-1", id="dualstack"),
+        pytest.param(
+            "https://sqs.us-isob-east-1.sc2s.sgov.gov/123456789012/my-queue", "us-isob-east-1", id="aws-iso-b"
+        ),
+        pytest.param("https://sqs.eusc-de-east-1.amazonaws.eu/123456789012/my-queue", "eusc-de-east-1", id="aws-eusc"),
     ],
 )
 def test_sqs_queue_url_agent_attrs(queue_url, region):
@@ -178,6 +182,14 @@ def test_sqs_queue_url_agent_attrs(queue_url, region):
     }
 
 
-def test_sqs_queue_url_agent_attrs_no_region():
-    # The legacy queue URL format does not contain the region.
-    assert extract_sqs_agent_attrs(None, QueueUrl="https://queue.amazonaws.com/123456789012/my-queue") == {}
+@pytest.mark.parametrize(
+    "queue_url",
+    [
+        # The legacy queue URL format does not contain the region.
+        pytest.param("https://queue.amazonaws.com/123456789012/my-queue", id="legacy"),
+        pytest.param("https://sqs.amazonaws.com/123456789012/my-queue", id="no_region"),
+        pytest.param("https://sqs.internal.example.com/123456789012/my-queue", id="custom_endpoint"),
+    ],
+)
+def test_sqs_queue_url_agent_attrs_no_region(queue_url):
+    assert extract_sqs_agent_attrs(None, QueueUrl=queue_url) == {}

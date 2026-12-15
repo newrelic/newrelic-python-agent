@@ -16,6 +16,7 @@ from newrelic.core.opentelemetry_supportability import (
     opentelemetry_supportability_data_source,
     record_opentelemetry_supportability_metric,
 )
+from newrelic.core.stats_engine import CountStats, TimeStats
 
 
 def test_opentelemetry_supportability_data_source():
@@ -25,7 +26,10 @@ def test_opentelemetry_supportability_data_source():
     record_opentelemetry_supportability_metric("Supportability/Test/one")
     record_opentelemetry_supportability_metric("Supportability/Test/two")
 
-    assert list(data_source()) == [("Supportability/Test/one", {"count": 2}), ("Supportability/Test/two", {"count": 1})]
+    assert list(data_source()) == [
+        ("Supportability/Test/one", CountStats(call_count=2)),
+        ("Supportability/Test/two", CountStats(call_count=1)),
+    ]
 
     # Each harvest takes the counts, so the same calls aren't reported twice.
     assert list(data_source()) == []
@@ -37,7 +41,5 @@ def test_opentelemetry_supportability_data_source_values():
     record_opentelemetry_supportability_metric("Supportability/Test/bytes", 3)
     record_opentelemetry_supportability_metric("Supportability/Test/bytes", 5)
 
-    assert list(data_source()) == [
-        ("Supportability/Test/bytes", {"count": 2, "total": 8, "min": 3, "max": 5, "sum_of_squares": 34})
-    ]
+    assert list(data_source()) == [("Supportability/Test/bytes", TimeStats(2, 8, 8, 3, 5, 34))]
     assert list(data_source()) == []

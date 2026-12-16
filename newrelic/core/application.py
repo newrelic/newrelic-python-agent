@@ -173,11 +173,11 @@ class Application:
         return flattened_list
 
     def _process_opentelemetry_instrumentors(self, application_settings):
-        from newrelic.config import _is_installed, opentelemetry_entrypoints
-        from newrelic.core.agent import opentelemetry_meter_provider, opentelemetry_tracer_provider
-
         if not application_settings.opentelemetry.enabled or not _is_installed("opentelemetry-api"):
             return
+
+        from newrelic.config import _is_installed, opentelemetry_entrypoints
+        from newrelic.core.agent import opentelemetry_meter_provider, opentelemetry_tracer_provider
 
         tracer_provider = opentelemetry_tracer_provider(application_settings)
         meter_provider = opentelemetry_meter_provider(application_settings)

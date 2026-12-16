@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from newrelic.api.database_trace import DatabaseTrace, register_database_client
+from newrelic.api.database_trace import DatabaseTrace, prepend_sql_metadata_comments, register_database_client
 from newrelic.api.function_trace import FunctionTrace
 from newrelic.common.object_names import callable_name
 from newrelic.common.object_wrapper import ObjectProxy, wrap_object
@@ -37,7 +37,7 @@ class AsyncCursorWrapper(ObjectProxy):
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
             ):
-                return await self.__wrapped__.execute(sql, parameters, *args, **kwargs)
+                return await self.__wrapped__.execute(prepend_sql_metadata_comments(sql), parameters, *args, **kwargs)
         else:
             with DatabaseTrace(
                 sql=sql,
@@ -47,7 +47,7 @@ class AsyncCursorWrapper(ObjectProxy):
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
             ):
-                return await self.__wrapped__.execute(sql, **kwargs)
+                return await self.__wrapped__.execute(prepend_sql_metadata_comments(sql), **kwargs)
 
     async def executemany(self, sql, seq_of_parameters, *args, **kwargs):
         try:
@@ -65,7 +65,9 @@ class AsyncCursorWrapper(ObjectProxy):
                 sql_parameters=parameters,
                 source=self.__wrapped__.executemany,
             ):
-                return await self.__wrapped__.executemany(sql, seq_of_parameters, *args, **kwargs)
+                return await self.__wrapped__.executemany(
+                    prepend_sql_metadata_comments(sql), seq_of_parameters, *args, **kwargs
+                )
         else:
             with DatabaseTrace(
                 sql=sql,
@@ -74,7 +76,9 @@ class AsyncCursorWrapper(ObjectProxy):
                 cursor_params=self._nr_cursor_params,
                 source=self.__wrapped__.executemany,
             ):
-                return await self.__wrapped__.executemany(sql, seq_of_parameters, *args, **kwargs)
+                return await self.__wrapped__.executemany(
+                    prepend_sql_metadata_comments(sql), seq_of_parameters, *args, **kwargs
+                )
 
     async def callproc(self, procname, parameters=DEFAULT):
         with DatabaseTrace(

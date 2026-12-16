@@ -15,9 +15,11 @@
 import functools
 import logging
 
+from newrelic.api.application import application_instance
 from newrelic.api.time_trace import TimeTrace, current_trace
 from newrelic.common.async_wrapper import async_wrapper as get_async_wrapper
 from newrelic.common.object_wrapper import FunctionWrapper, wrap_object
+from newrelic.core.config import global_settings
 from newrelic.core.database_node import DatabaseNode
 from newrelic.core.stack_trace import current_stack
 
@@ -46,6 +48,27 @@ def register_database_client(
     dbapi2_module._nr_explain_query = explain_query
     dbapi2_module._nr_explain_stmts = explain_stmts
     dbapi2_module._nr_instance_info = instance_info
+
+
+def prepend_sql_metadata_comments(sql):
+    """Prepend the entity GUID comment to a SQL statement, if enabled."""
+    if not isinstance(sql, (str, bytes)):
+        return sql
+
+    application = application_instance(activate=False)
+    if not application:
+        return sql
+
+    settings = application.settings or global_settings()
+    if not (settings.transaction_tracer.sql_metadata_comments.enabled and settings.entity_guid):
+        return sql
+
+    PREFIX = "/*nr_service_guid="
+    if sql.startswith(PREFIX if isinstance(sql, str) else PREFIX.encode("utf-8")):
+        return sql
+
+    comment = f'/*nr_service_guid="{settings.entity_guid}"*/ '
+    return comment + sql if isinstance(sql, str) else comment.encode("utf-8") + sql
 
 
 class DatabaseTrace(TimeTrace):

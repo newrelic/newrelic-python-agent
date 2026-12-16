@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from newrelic.api.database_trace import DatabaseTrace, register_database_client
+from newrelic.api.database_trace import DatabaseTrace, prepend_sql_metadata_comments, register_database_client
 from newrelic.api.datastore_trace import DatastoreTrace
 from newrelic.common.object_wrapper import ObjectProxy, wrap_function_wrapper
 
@@ -82,7 +82,7 @@ class ProtocolProxy(ObjectProxy):
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.query,
         ):
-            return await self.__wrapped__.query(query, *args, **kwargs)
+            return await self.__wrapped__.query(prepend_sql_metadata_comments(query), *args, **kwargs)
 
     async def prepare(self, stmt_name, query, *args, **kwargs):
         with DatabaseTrace(
@@ -91,7 +91,7 @@ class ProtocolProxy(ObjectProxy):
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.prepare,
         ):
-            return await self.__wrapped__.prepare(stmt_name, query, *args, **kwargs)
+            return await self.__wrapped__.prepare(stmt_name, prepend_sql_metadata_comments(query), *args, **kwargs)
 
     async def copy_in(self, copy_stmt, *args, **kwargs):
         with DatabaseTrace(

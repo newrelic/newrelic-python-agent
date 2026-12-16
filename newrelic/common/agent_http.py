@@ -22,7 +22,7 @@ from typing import ClassVar
 
 from newrelic import version
 from newrelic.common import certs
-from newrelic.common.audit_log import audit_log_enabled, audit_log_entry, next_audit_log_id
+from newrelic.common.audit_log import audit_log_enabled, audit_log_entry
 from newrelic.common.encoding_utils import json_decode, json_encode, obfuscate_license_key
 from newrelic.common.object_names import callable_name
 from newrelic.common.object_wrapper import patch_function_wrapper
@@ -134,12 +134,9 @@ class BaseClient:
         except Exception:
             data = payload
 
-        audit_log_id = next_audit_log_id()
-        audit_log_entry(
-            audit_log_id,
-            (("URL", repr(url)), ("PARAMS", repr(params)), ("HEADERS", repr(headers)), ("DATA", pformat(data))),
+        return audit_log_entry(
+            (("URL", repr(url)), ("PARAMS", repr(params)), ("HEADERS", repr(headers)), ("DATA", pformat(data)))
         )
-        return audit_log_id
 
     @staticmethod
     def _supportability_response(status, exc, connection="direct"):
@@ -168,7 +165,7 @@ class BaseClient:
 
             fields = (("STATUS", repr(status)), ("HEADERS", pformat(dict(headers))), ("RESULT", pformat(result)))
 
-        audit_log_entry(log_id, fields)
+        return audit_log_entry(fields, audit_log_id=log_id)
 
     def send_request(
         self, method="POST", path="/agent_listener/invoke_raw_method", params=None, headers=None, payload=None

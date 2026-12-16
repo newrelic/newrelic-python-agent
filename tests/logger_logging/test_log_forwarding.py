@@ -118,7 +118,7 @@ def test_audit_log_not_forwarded_inside_transaction(audit_log):
     )
     @background_task()
     def test():
-        audit_log_entry(1, (("DATA", "audit-payload"),))
+        audit_log_entry((("DATA", "audit-payload"),))
 
     test()
 
@@ -132,7 +132,7 @@ def test_audit_log_not_forwarded_outside_transaction(audit_log):
     @validate_log_event_count_outside_transaction(0)
     @validate_function_not_called("newrelic.api.application", "Application.record_custom_metric")
     def test():
-        audit_log_entry(1, (("DATA", "audit-payload"),))
+        audit_log_entry((("DATA", "audit-payload"),))
 
     test()
 

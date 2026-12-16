@@ -80,18 +80,31 @@ def audit_log_enabled():
     return _audit_logger.isEnabledFor(logging.INFO)
 
 
-def next_audit_log_id():
+def _next_audit_log_id():
     """Return a process-wide ID pairing a request entry with its response entry."""
     with _audit_log_id_lock:
         return next(_audit_log_ids)
 
 
-def audit_log_entry(audit_log_id, fields):
+# Default for audit_log_entry's audit_log_id, requesting a newly allocated ID.
+_AUTOMATIC = object()
+
+
+def audit_log_entry(fields, *, audit_log_id=_AUTOMATIC):
     """Write one entry: the time, ID, and PID, then each ``(label, text)`` field.
 
     Each section is followed by a blank line, and the entry ends with a
     separator line.
+
+    By default the entry gets a newly allocated ID. To pair a response entry
+    with its request entry, pass the ID returned when writing the request. An
+    ID of ``None`` omits the ID line.
+
+    Returns the ID written, or ``None`` if the entry has no ID.
     """
+    if audit_log_id is _AUTOMATIC:
+        audit_log_id = _next_audit_log_id()
+
     sections = [f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}"]
     if audit_log_id is not None:
         sections.append(f"ID: {audit_log_id!r}")
@@ -101,3 +114,4 @@ def audit_log_entry(audit_log_id, fields):
 
     # The handler's terminator supplies the newline ending the final blank line.
     _audit_logger.info("%s\n", "\n\n".join(sections))
+    return audit_log_id

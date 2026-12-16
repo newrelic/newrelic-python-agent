@@ -18,7 +18,7 @@ from pprint import pformat
 from newrelic.api.application import application_instance
 from newrelic.api.time_trace import current_trace
 from newrelic.api.transaction import current_transaction
-from newrelic.common.audit_log import audit_log_enabled, audit_log_entry, next_audit_log_id
+from newrelic.common.audit_log import audit_log_enabled, audit_log_entry
 from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.common.object_wrapper import wrap_function_wrapper
 from newrelic.common.signature import bind_args
@@ -590,7 +590,8 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
 
     # The OTel exporter sends these requests itself rather than through the
     # agent's HTTP clients, so the entries are written here, sharing the agent
-    # clients' audit log IDs and entry format.
+    # clients' audit log IDs and entry format. The ID stays None unless the
+    # request entry is written, as a response entry would have nothing to pair with.
     audit_log_id = None
     if audit_log_enabled():
         try:
@@ -601,20 +602,16 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
             }
             request_body = bound_args.get("data")
 
-            audit_log_id = next_audit_log_id()
-            audit_log_entry(
-                audit_log_id,
+            audit_log_id = audit_log_entry(
                 (
                     ("URL", repr(bound_args.get("url"))),
                     ("HEADERS", pformat(request_headers)),
                     ("BYTE COUNT", repr(len(request_body) if request_body else 0)),
                     ("DATA", base64_encode(request_body)),
-                ),
+                )
             )
         except Exception:
             _logger.debug("Failed to write OTLP request to the audit log.", exc_info=True)
-            # Without a request entry, a response entry would have nothing to pair with.
-            audit_log_id = None
 
     result = wrapped(*args, **kwargs)
 
@@ -624,13 +621,13 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
     try:
         response_body = result.content()
         audit_log_entry(
-            audit_log_id,
             (
                 ("STATUS", repr(result.status_code)),
                 ("HEADERS", pformat(dict(result.headers()))),
                 ("BYTE COUNT", repr(len(response_body) if response_body else 0)),
                 ("RESULT", f"[{base64_encode(response_body)}]"),
             ),
+            audit_log_id=audit_log_id,
         )
     except Exception:
         _logger.debug("Failed to write OTLP response to the audit log.", exc_info=True)

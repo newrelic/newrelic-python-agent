@@ -212,7 +212,6 @@ class BaseClient:
             print(78 * "=", file=fp)
             print(file=fp)
 
-
     def send_request(
         self, method="POST", path="/agent_listener/invoke_raw_method", params=None, headers=None, payload=None
     ):

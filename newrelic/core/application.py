@@ -23,6 +23,7 @@ import traceback
 from functools import partial
 
 from newrelic.common.object_names import callable_name
+from newrelic.config import _is_installed
 from newrelic.core.agent_control_health import (
     HealthStatus,
     agent_control_health_instance,
@@ -176,7 +177,7 @@ class Application:
         if not application_settings.opentelemetry.enabled or not _is_installed("opentelemetry-api"):
             return
 
-        from newrelic.config import _is_installed, opentelemetry_entrypoints
+        from newrelic.config import opentelemetry_entrypoints
         from newrelic.core.agent import opentelemetry_meter_provider, opentelemetry_tracer_provider
 
         tracer_provider = opentelemetry_tracer_provider(application_settings)
@@ -191,7 +192,9 @@ class Application:
                 )
             except Exception as exc:
                 _logger.warning(
-                    "Failed to instrument OpenTelemetry tracer and/or meter '%s' via entry point: %s", entrypoint.name, exc
+                    "Failed to instrument OpenTelemetry tracer and/or meter '%s' via entry point: %s",
+                    entrypoint.name,
+                    exc,
                 )
 
     def dump(self, file):
@@ -643,10 +646,14 @@ class Application:
             # OpenTelemetry Bridge toggle metrics
             opentelemetry_bridge = bool(configuration.opentelemetry.enabled)
 
-            opentelemetry_tracing = "enabled" if (opentelemetry_bridge and configuration.opentelemetry.traces.enabled) else "disabled"
+            opentelemetry_tracing = (
+                "enabled" if (opentelemetry_bridge and configuration.opentelemetry.traces.enabled) else "disabled"
+            )
             internal_metric(f"Supportability/Tracing/Python/OpenTelemetryBridge/{opentelemetry_tracing}", 1)
 
-            opentelemetry_metrics = "enabled" if (opentelemetry_bridge and configuration.opentelemetry.metrics.enabled) else "disabled"
+            opentelemetry_metrics = (
+                "enabled" if (opentelemetry_bridge and configuration.opentelemetry.metrics.enabled) else "disabled"
+            )
             internal_metric(f"Supportability/Metrics/Python/OpenTelemetryBridge/{opentelemetry_metrics}", 1)
 
         self._stats_engine.merge_custom_metrics(internal_metrics.metrics())

@@ -48,7 +48,9 @@ def test_create_counter(meter_provider, application):
     application.harvest()
 
 
-@validate_metric_payload(metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_up_down_counter", 1)])
+@validate_metric_payload(
+    metrics=[("Supportability/Metrics/Python/OpenTelemetryBridge/meter/create_up_down_counter", 1)]
+)
 def test_create_up_down_counter(meter_provider, application):
     meter = meter_provider.get_meter("test_meter")
     meter.create_up_down_counter("test_create_up_down_counter")
@@ -182,10 +184,9 @@ def test_export_retry_tag_cleared(otlp_client, application):
 
 
 # The bytes sent are the uncompressed serialized payload (7 bytes).
-@validate_metric_payload(metrics=[
-    ("Supportability/Python/OTLP/Output/Bytes", 1),
-    ("Supportability/Python/OTLP/Metrics/Output/Bytes", 1),
-])
+@validate_metric_payload(
+    metrics=[("Supportability/Python/OTLP/Output/Bytes", 1), ("Supportability/Python/OTLP/Metrics/Output/Bytes", 1)]
+)
 def test_export_output_bytes(otlp_client, application):
     assert otlp_client(FakeResponse(200, "OK")).export(b"payload").success
 
@@ -193,10 +194,9 @@ def test_export_output_bytes(otlp_client, application):
 
 
 # A retry resends the payload, so it is counted again.
-@validate_metric_payload(metrics=[
-    ("Supportability/Python/OTLP/Output/Bytes", 2),
-    ("Supportability/Python/OTLP/Metrics/Output/Bytes", 2)
-])
+@validate_metric_payload(
+    metrics=[("Supportability/Python/OTLP/Output/Bytes", 2), ("Supportability/Python/OTLP/Metrics/Output/Bytes", 2)]
+)
 def test_export_output_bytes_retry(otlp_client, application):
     assert otlp_client(requests.exceptions.ConnectionError(), FakeResponse(200, "OK")).export(b"payload").success
 
@@ -212,7 +212,9 @@ def test_export_output_bytes_retry(otlp_client, application):
     ]
 )
 def test_export_retry_http_status(otlp_client, application):
-    client = otlp_client(FakeResponse(429, "Too Many Requests"), FakeResponse(503, "Unavailable"), FakeResponse(200, "OK"))
+    client = otlp_client(
+        FakeResponse(429, "Too Many Requests"), FakeResponse(503, "Unavailable"), FakeResponse(200, "OK")
+    )
     client._compute_backoff = lambda retry: 0
     assert client.export(b"payload").success
 

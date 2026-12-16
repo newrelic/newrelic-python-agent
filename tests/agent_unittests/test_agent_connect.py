@@ -80,7 +80,9 @@ def test_logging_connect_supportability_metrics(feature_setting, subfeature_sett
         (False, False, False, "disabled", "disabled"),
     ],
 )
-def test_opentelemetry_traces_and_metrics_connect_supportability_metric(opentelemetry_enabled, metrics_enabled, traces_enabled, expected_metrics, expected_traces):
+def test_opentelemetry_traces_and_metrics_connect_supportability_metric(
+    opentelemetry_enabled, metrics_enabled, traces_enabled, expected_metrics, expected_traces
+):
     @override_generic_settings(
         SETTINGS,
         {

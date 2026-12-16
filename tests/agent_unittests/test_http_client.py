@@ -14,11 +14,11 @@
 
 import base64
 import json
+import re
 import ssl
 import sys
 import zlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from io import StringIO
 
 import pytest
 from testing_support.certs import CERT_PATH
@@ -626,8 +626,7 @@ def test_serverless_mode_client():
         (InsecureHttpClient, None, False),
     ),
 )
-def test_audit_logging(server, insecure_server, client_cls, proxy_host, exception):
-    audit_log_fp = StringIO()
+def test_audit_logging(server, insecure_server, client_cls, proxy_host, exception, audit_log):
     params = {"method": "metric_data"}
     prefix = getattr(client_cls, "PREFIX_SCHEME", "https://")
     if exception:
@@ -645,7 +644,6 @@ def test_audit_logging(server, insecure_server, client_cls, proxy_host, exceptio
         proxy_scheme="https",
         proxy_host=proxy_host,
         proxy_port=server.port if not exception else port,
-        audit_log_fp=audit_log_fp,
         disable_certificate_validation=True,
     ) as client:
         with InternalTraceContext(internal_metrics):
@@ -669,12 +667,10 @@ def test_audit_logging(server, insecure_server, client_cls, proxy_host, exceptio
     else:
         assert not internal_metrics
 
-    # Verify the audit log isn't empty
-    assert audit_log_fp.tell()
-
-    audit_log_fp.seek(0)
-    audit_log_contents = audit_log_fp.read()
+    # Verify the request and its response or exception were both logged
+    audit_log_contents = audit_log.getvalue()
     assert prefix in audit_log_contents
+    assert len(re.findall(r"^ID: ", audit_log_contents, flags=re.MULTILINE)) == 2
 
 
 def test_closed_connection():

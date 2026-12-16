@@ -42,6 +42,7 @@ import newrelic.api.wsgi_application
 import newrelic.console
 import newrelic.core.agent
 import newrelic.core.config
+from newrelic.common.audit_log import initialize_audit_logging
 from newrelic.common.log_file import initialize_logging
 from newrelic.common.object_names import expand_builtin_exception_name
 from newrelic.common.opentelemetry_tracers import (
@@ -1137,6 +1138,7 @@ def _load_configuration(config_file=None, environment=None, ignore_errors=True, 
             log_level = _settings.log_level
 
         initialize_logging(log_file, log_level)
+        initialize_audit_logging(_settings.audit_log_file)
 
         # Validate provided feature flags and log a warning if get one
         # which isn't valid.
@@ -1236,6 +1238,11 @@ def _load_configuration(config_file=None, environment=None, ignore_errors=True, 
     if environment:
         _settings.environment = environment
         _process_configuration(f"newrelic:{environment}")
+
+    # The audit log file is only known once the configuration file has been
+    # processed, so it is initialized after the agent log.
+
+    initialize_audit_logging(_settings.audit_log_file)
 
     # Log details of the configuration options which were
     # read and the values they have as would be applied

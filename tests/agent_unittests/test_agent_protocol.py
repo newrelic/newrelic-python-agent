@@ -16,8 +16,6 @@ import logging
 import os
 import ssl
 import sys
-import tempfile
-from pathlib import Path
 
 import pytest
 import testing_support.certs as testing_certs
@@ -560,20 +558,14 @@ def test_serverless_protocol_finalize(capsys):
     assert data["metadata"]["agent_language"] == "python"
 
 
-def test_audit_logging():
-    with tempfile.NamedTemporaryFile(delete=False) as f:
-        f.write(b"*\n")
-
-    settings = finalize_application_settings({"audit_log_file": f.name})
+def test_audit_logging(audit_log):
+    settings = finalize_application_settings({"license_key": "123LICENSEKEY"})
     protocol = AgentProtocol(settings, client_cls=HttpClientRecorder)
     protocol.send("preconnect")
 
-    audit_log_path = Path(f.name)
-    with audit_log_path.open() as f:
-        audit_log_contents = f.read()
-
-    assert audit_log_contents.startswith("*\n")
-    assert len(audit_log_contents) > 2
+    audit_log_contents = audit_log.getvalue()
+    assert "'method': 'preconnect'" in audit_log_contents
+    assert "123LICENSEKEY" not in audit_log_contents
 
 
 @pytest.mark.parametrize("ca_bundle_path", (None, TESTING_CERTS))

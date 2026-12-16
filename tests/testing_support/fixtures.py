@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import copy
+import io
 import json
 import logging
 import os
@@ -27,6 +28,7 @@ from newrelic.admin.record_deploy import record_deploy
 from newrelic.api.application import application_instance, application_settings, register_application
 from newrelic.api.ml_model import set_llm_token_count_callback
 from newrelic.common.agent_http import DeveloperModeClient
+from newrelic.common.audit_log import _audit_logger
 from newrelic.common.encoding_utils import json_encode, obfuscate
 from newrelic.common.object_names import callable_name
 from newrelic.common.object_wrapper import (
@@ -1436,3 +1438,24 @@ def newrelic_caplog(caplog):
     logger.propagate = True
 
     return caplog
+
+
+@pytest.fixture
+def audit_log():
+    """Capture the audit log entries written during a test.
+
+    The audit log file is attached once when the agent initializes, so
+    overriding the audit_log_file setting in a test has no effect. This
+    attaches an in-memory stream instead and yields it.
+    """
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    level = _audit_logger.level
+
+    _audit_logger.addHandler(handler)
+    _audit_logger.setLevel(logging.INFO)
+    try:
+        yield stream
+    finally:
+        _audit_logger.removeHandler(handler)
+        _audit_logger.setLevel(level)

@@ -402,7 +402,7 @@ def _record_metrics_supportability_metric(name, value=None, prefix="Supportabili
         settings = application.settings or global_settings()
 
         if settings and settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled:
-            record_opentelemetry_supportability_metric(f"{prefix}/{name}", value)
+            record_opentelemetry_supportability_metric(f"{prefix}/{name}", value, application=application)
     except Exception:
         _logger.debug("Failed to record OpenTelemetry supportability metric %s/%s.", prefix, name, exc_info=True)
 

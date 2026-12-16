@@ -12,13 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""This module implements a data source for the OpenTelemetry supportability
-metrics.
-
-Customer code often uses the OpenTelemetry metrics API before the agent has
-connected, so the counts are kept here until the next harvest asks for them.
-
-"""
+"""Supportability metrics for the OpenTelemetry bridge."""
 
 import threading
 
@@ -26,20 +20,33 @@ from newrelic.core.stats_engine import CustomMetrics
 from newrelic.samplers.decorators import data_source_generator
 
 _lock = threading.RLock()
-_metrics = CustomMetrics()
+_startup_metrics = CustomMetrics()
 
 
-def record_opentelemetry_supportability_metric(name, value=None):
-    """Record a count (no value) or a value (e.g. a byte count) for the metric."""
+def record_opentelemetry_supportability_metric(name, value=None, application=None):
+    """Record a count (no value) or a value for the metric."""
+    value = {"count": 1} if value is None else value
+
+    if application is None:
+        # Imported here to avoid a circular import.
+        from newrelic.api.application import application_instance
+
+        application = application_instance(activate=False)
+
+    if application is not None and application.active:
+        application.record_custom_metric(name, value)
+        return
+
     with _lock:
-        _metrics.record_custom_metric(name, {"count": 1} if value is None else value)
+        _startup_metrics.record_custom_metric(name, value)
 
 
 @data_source_generator(name="OpenTelemetry Supportability")
 def opentelemetry_supportability_data_source():
-    global _metrics
+    """Report only startup metrics recorded while no application was active."""
+    global _startup_metrics
     with _lock:
-        metrics = _metrics
-        _metrics = CustomMetrics()
+        metrics = _startup_metrics
+        _startup_metrics = CustomMetrics()
 
     yield from metrics.metrics()

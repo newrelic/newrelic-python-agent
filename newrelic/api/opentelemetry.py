@@ -133,7 +133,7 @@ def _json_default(value):
 
 def _serialize_attribute_value(key, value):
     """Return a structured gen_ai.* attribute value as a JSON string.
-        Other values are returned unchanged."""
+    Other values are returned unchanged."""
     try:
         if not key.startswith("gen_ai."):
             return value

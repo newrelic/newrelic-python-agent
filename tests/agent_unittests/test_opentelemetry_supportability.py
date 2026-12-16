@@ -39,6 +39,13 @@ def _reset_startup_metrics_buffer():
     opentelemetry_supportability._startup_metrics = CustomMetrics()
 
 
+@pytest.fixture(autouse=True)
+def _no_default_application(monkeypatch):
+    # Other test modules may leave a registered, active application behind,
+    # which would receive metrics that these tests expect to be buffered.
+    monkeypatch.setattr(api_application, "application_instance", lambda name=None, activate=True: None)
+
+
 def test_opentelemetry_supportability_data_source():
     data_source = opentelemetry_supportability_data_source(settings=())["factory"](environ=())
 

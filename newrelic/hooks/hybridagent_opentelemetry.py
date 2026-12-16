@@ -398,7 +398,7 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
 
 def _record_metrics_supportability_metric(name, value=None, prefix="Supportability/Metrics/Python/OpenTelemetryBridge"):
     try:
-        application = application_instance()
+        application = application_instance(activate=False)
         settings = application.settings or global_settings()
 
         if settings and settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled:

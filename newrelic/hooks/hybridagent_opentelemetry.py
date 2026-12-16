@@ -489,18 +489,21 @@ def wrap_get_meter_api(wrapped, instance, args, kwargs):
         # is expected to be set up by the OpenTelemetry Agent
         # for library instrumentations/zero code implementations.
         from opentelemetry.metrics import set_meter_provider
+
         try:
             from opentelemetry.sdk.metrics import MeterProvider
+
             meter_provider = MeterProvider()
         except ImportError:
             _logger.warning("`opentelemetry-sdk` is not installed. Falling back to NoOpMeterProvider.")
 
             if application._agent._meter_provider is None:
                 from opentelemetry.metrics import NoOpMeterProvider
+
                 application._agent._meter_provider = NoOpMeterProvider()
 
             meter_provider = application._agent._meter_provider
-        except Exception as exc:
+        except Exception:
             _logger.debug("Failed to initialize MeterProvider.", exc_info=True)
             return wrapped(*args, **kwargs)
 

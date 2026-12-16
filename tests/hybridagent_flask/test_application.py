@@ -12,17 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import pytest
 import os
 
+import pytest
 from conftest import async_handler_support, skip_if_not_async_handler_support
 from testing_support.fixtures import dt_enabled
 from testing_support.validators.validate_error_event_attributes import validate_error_event_attributes
+from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
 from testing_support.validators.validate_span_events import validate_span_events
 from testing_support.validators.validate_transaction_errors import validate_transaction_errors
 from testing_support.validators.validate_transaction_event_attributes import validate_transaction_event_attributes
 from testing_support.validators.validate_transaction_metrics import validate_transaction_metrics
-from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
 
 try:
     # The __version__ attribute was only added in 0.7.0.
@@ -97,7 +97,17 @@ _test_application_rollup_metrics = [
 @dt_enabled
 @validate_otel_dimensional_metrics(
     counter_expected=[
-        ("http.server.active_requests", 0.0, {'http.method': 'GET', 'http.server_name': 'localhost', 'http.scheme': 'http', 'http.host': 'localhost:80', 'http.flavor': '1.0'}),
+        (
+            "http.server.active_requests",
+            0.0,
+            {
+                "http.method": "GET",
+                "http.server_name": "localhost",
+                "http.scheme": "http",
+                "http.host": "localhost:80",
+                "http.flavor": "1.0",
+            },
+        )
     ]
 )
 @validate_transaction_errors(errors=[])
@@ -242,7 +252,17 @@ _test_application_render_template_string_scoped_metrics = [
 @dt_enabled
 @validate_otel_dimensional_metrics(
     counter_expected=[
-        ("http.server.active_requests", 0.0, {'http.method': 'GET', 'http.server_name': 'localhost', 'http.scheme': 'http', 'http.host': 'localhost:80', 'http.flavor': '1.0'}),
+        (
+            "http.server.active_requests",
+            0.0,
+            {
+                "http.method": "GET",
+                "http.server_name": "localhost",
+                "http.scheme": "http",
+                "http.host": "localhost:80",
+                "http.flavor": "1.0",
+            },
+        )
     ]
 )
 @validate_transaction_errors(errors=[])

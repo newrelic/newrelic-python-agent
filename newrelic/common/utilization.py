@@ -324,7 +324,7 @@ class AzureAppServiceUtilization(CommonUtilization):
 class GCPUtilization(CommonUtilization):
     EXPECTED_KEYS = ("id", "machineType", "name", "zone")
     HEADERS = MappingProxyType({"Metadata-Flavor": "Google"})
-    METADATA_HOST = "metadata.google.internal"
+    METADATA_HOST = "169.254.169.254"
     METADATA_PATH = "/computeMetadata/v1/instance/"
     METADATA_QUERY = MappingProxyType({"recursive": "true"})
     VENDOR_NAME = "gcp"

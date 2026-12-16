@@ -484,6 +484,9 @@ def wrap_get_meter_api(wrapped, instance, args, kwargs):
     bound_args = bind_args(wrapped, args, kwargs)
     meter_provider = bound_args.get("meter_provider")
 
+    if not meter_provider and application._agent._meter_provider:
+        meter_provider = application._agent._meter_provider
+
     if not meter_provider:
         # This accounts for a scenario where the meter_provider
         # is expected to be set up by the OpenTelemetry Agent

@@ -109,7 +109,9 @@ def capture_otlp_metric_exports():
 
         return wrapped(*args, **kwargs)
 
-    exporter_class = importlib.import_module("opentelemetry.exporter.otlp.proto.http.metric_exporter").OTLPMetricExporter
+    exporter_class = importlib.import_module(
+        "opentelemetry.exporter.otlp.proto.http.metric_exporter"
+    ).OTLPMetricExporter
     original_export_batch = exporter_class._export_batch
 
     wrap_function_wrapper(

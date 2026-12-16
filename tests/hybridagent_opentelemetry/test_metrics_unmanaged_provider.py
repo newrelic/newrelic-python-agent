@@ -22,7 +22,6 @@ and exporter to the existing MeterProvider.
 
 from contextlib import contextmanager
 
-import pytest
 from opentelemetry.sdk.metrics import MeterProvider
 from testing_support.validators.validate_otel_dimensional_metrics import (
     assert_counters_exported,
@@ -31,11 +30,6 @@ from testing_support.validators.validate_otel_dimensional_metrics import (
 
 from newrelic.api.application import application_instance
 from newrelic.hooks.hybridagent_opentelemetry import wrap_get_meter_provider, wrap_set_meter_provider
-
-# Attempt to delay the start of each run in this test suite
-# in order to allow the collector to become available.
-# Without this, this will still pass locally, but fail in the CI.
-pytestmark = pytest.mark.usefixtures("collector_available_fixture")
 
 
 @contextmanager

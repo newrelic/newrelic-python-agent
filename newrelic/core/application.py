@@ -183,7 +183,7 @@ class Application:
             return
 
         self._opentelemetry_instrumented = True
-    
+
         try:
             from newrelic.config import opentelemetry_entrypoints
             from newrelic.core.agent import opentelemetry_meter_provider, opentelemetry_tracer_provider
@@ -196,7 +196,8 @@ class Application:
                     instrumentor = instrumentor_class()
                     instrumentor.instrument(tracer_provider=tracer_provider, meter_provider=meter_provider)
                     _logger.debug(
-                        "Successfully instrumented OpenTelemetry tracer and/or meter '%s' via entry point.", entrypoint.name
+                        "Successfully instrumented OpenTelemetry tracer and/or meter '%s' via entry point.",
+                        entrypoint.name,
                     )
                 except Exception as exc:
                     _logger.warning(
@@ -205,9 +206,7 @@ class Application:
                         exc,
                     )
         except Exception as exc:
-            _logger.warning(
-                "Failed to instrument OpenTelemetry: %s", exc
-            )
+            _logger.warning("Failed to instrument OpenTelemetry: %s", exc)
 
     def dump(self, file):
         """Dumps details about the application to the file object."""

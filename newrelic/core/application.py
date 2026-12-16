@@ -92,6 +92,7 @@ class Application:
         self._agent_shutdown = False
 
         self._connected_event = threading.Event()
+        self._opentelemetry_instrumented = False
 
         self._detect_deadlock = False
         self._deadlock_event = threading.Event()
@@ -174,8 +175,14 @@ class Application:
         return flattened_list
 
     def _process_opentelemetry_instrumentors(self, application_settings):
+        # Only instrument once, even if the application reconnects.
+        if self._opentelemetry_instrumented:
+            return
+
         if not application_settings.opentelemetry.enabled or not _is_installed("opentelemetry-api"):
             return
+
+        self._opentelemetry_instrumented = True
 
         from newrelic.config import opentelemetry_entrypoints
         from newrelic.core.agent import opentelemetry_meter_provider, opentelemetry_tracer_provider
@@ -672,14 +679,16 @@ class Application:
         if activate_agent:
             activate_agent()
 
+        # Instrument any OpenTelemetry instrumentors once the session (and
+        # its entity.guid) exists, but before waiters are released so that
+        # libraries are instrumented before application code uses them.
+        self._process_opentelemetry_instrumentors(self.configuration)
+
         # Flag that the session activation has completed to
         # anyone who has been waiting through calling the
         # wait_for_session_activation() method.
 
         self._connected_event.set()
-
-        # Instrument any OpenTelemetry instrumentors after session activation.
-        self._process_opentelemetry_instrumentors(self.configuration)
 
         # Start any data samplers so they are aware of the start of
         # the harvest period.

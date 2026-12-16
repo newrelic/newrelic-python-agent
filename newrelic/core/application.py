@@ -172,6 +172,28 @@ class Application:
 
         return flattened_list
 
+    def _process_opentelemetry_instrumentors(self, application_settings):
+        from newrelic.config import _is_installed, opentelemetry_entrypoints
+        from newrelic.core.agent import opentelemetry_meter_provider, opentelemetry_tracer_provider
+
+        if not application_settings.opentelemetry.enabled or not _is_installed("opentelemetry-api"):
+            return
+
+        tracer_provider = opentelemetry_tracer_provider(application_settings)
+        meter_provider = opentelemetry_meter_provider(application_settings)
+        for entrypoint in opentelemetry_entrypoints:
+            try:
+                instrumentor_class = entrypoint.load()
+                instrumentor = instrumentor_class()
+                instrumentor.instrument(tracer_provider=tracer_provider, meter_provider=meter_provider)
+                _logger.debug(
+                    "Successfully instrumented OpenTelemetry tracer and/or meter '%s' via entry point.", entrypoint.name
+                )
+            except Exception as exc:
+                _logger.warning(
+                    "Failed to instrument OpenTelemetry tracer and/or meter '%s' via entry point: %s", entrypoint.name, exc
+                )
+
     def dump(self, file):
         """Dumps details about the application to the file object."""
 
@@ -648,6 +670,9 @@ class Application:
         # wait_for_session_activation() method.
 
         self._connected_event.set()
+
+        # Instrument any OpenTelemetry instrumentors after session activation.
+        self._process_opentelemetry_instrumentors(self.configuration)
 
         # Start any data samplers so they are aware of the start of
         # the harvest period.

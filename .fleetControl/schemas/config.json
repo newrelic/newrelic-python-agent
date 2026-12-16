@@ -67,14 +67,6 @@
       "type": "integer",
       "default": 2000
     },
-    "ai_monitoring.enabled": {
-      "type": "boolean",
-      "default": false
-    },
-    "ai_monitoring.record_content.enabled": {
-      "type": "boolean",
-      "default": true
-    },
     "ai_monitoring.basic_telemetry.enabled": {
       "type": "boolean",
       "default": true
@@ -1007,6 +999,10 @@
       "default": "obfuscated",
       "description": "When the transaction tracer is on, SQL statements can optionally be recorded. The recorder has three modes, \"off\" which sends no SQL, \"raw\" which sends the SQL statement in its original form, and \"obfuscated\", which strips out numeric and string literals."
     },
+    "transaction_tracer.sql_metadata_comments.enabled": {
+      "type": "boolean",
+      "default": false
+    },
     "transaction_tracer.stack_trace_threshold": {
       "type": "number",
       "default": 0.5,
@@ -1079,6 +1075,14 @@
       "description": "New Relic license key associated with your account. Binds the agent's data to your account in the New Relic UI.",
       "minLength": 1,
       "writeOnly": true
+    },
+    "ai_monitoring.enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "ai_monitoring.record_content.enabled": {
+      "type": "boolean",
+      "default": true
     },
     "browser_monitoring.version": {
       "type": "string",

@@ -45,9 +45,9 @@ jobs:
       pull-requests: write # Post linter reports on PRs
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.23.0
+        uses: step-security/harden-runner@v2.24.0
         with:
-          disable-sudo: false  # Used in prepare commit
+          disable-sudo: false # Used in prepare commit
           egress-policy: audit
 
       # Git Checkout

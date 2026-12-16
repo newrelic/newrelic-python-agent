@@ -72,7 +72,7 @@ jobs:
     # Add any future validation steps to the other jobs and not this one to keep permissions minimal.
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.23.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           disable-sudo: true
           egress-policy: block
@@ -165,7 +165,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.23.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           disable-sudo: true
           egress-policy: block
@@ -251,6 +251,17 @@ jobs:
         run: |
           if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
             echo "::error::Release ${TAG} must be cut from the head commit of main."
+            exit 1
+          fi
+        env:
+          TAG: ${{ inputs.tag }}
+
+      # setuptools-scm needs each release tag on a unique commit, or `git describe` returns an ambiguous version.
+      - name: Validate Release Commit Has No Other Release Tag
+        run: |
+          other_tags="$(git tag --points-at HEAD --list 'v*' | grep -vxF "${TAG}" || true)"
+          if [ -n "${other_tags}" ]; then
+            echo "::error::Commit $(git rev-parse --short HEAD) is already tagged ${other_tags//$'\n'/, }. Each release needs a new commit, or setuptools-scm cannot determine the version."
             exit 1
           fi
         env:

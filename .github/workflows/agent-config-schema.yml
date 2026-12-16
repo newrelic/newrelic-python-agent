@@ -55,7 +55,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.23.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           disable-sudo: true
           egress-policy: audit
@@ -69,7 +69,7 @@ jobs:
       - name: Set Up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
 
       - name: Run Schema Generator
         id: generate

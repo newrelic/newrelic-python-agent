@@ -22,7 +22,7 @@ from newrelic.api.function_trace import FunctionTrace
 from newrelic.api.time_trace import current_trace, get_trace_linking_metadata
 from newrelic.api.transaction import current_transaction
 from newrelic.common.llm_utils import _get_llm_metadata
-from newrelic.common.object_wrapper import wrap_function_wrapper
+from newrelic.common.object_wrapper import ObjectProxy, wrap_function_wrapper
 from newrelic.common.package_version_utils import get_package_version
 from newrelic.common.signature import bind_args
 from newrelic.core.context import ContextOf
@@ -347,20 +347,55 @@ def wrap_FunctionTool_call(wrapped, instance, args, kwargs):
         return wrapped(*args, **kwargs)
 
 
+class _BedrockEventStreamContextProxy(ObjectProxy):
+    # Bedrock's streaming path calls next() on the event iterator in a fresh asyncio.to_thread call per event,
+    # so the trace must be resumed for each event. Otherwise botocore's stream instrumentation can't find the
+    # transaction and never exits its trace, which blocks every enclosing span from completing.
+    def __init__(self, wrapped, trace_cache_id):
+        super().__init__(wrapped)
+        self._nr_trace_cache_id = trace_cache_id
+
+    def __iter__(self):
+        return _BedrockEventIteratorContextProxy(iter(self.__wrapped__), self._nr_trace_cache_id)
+
+
+class _BedrockEventIteratorContextProxy(ObjectProxy):
+    def __init__(self, wrapped, trace_cache_id):
+        super().__init__(wrapped)
+        self._nr_trace_cache_id = trace_cache_id
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        with ContextOf(trace_cache_id=self._nr_trace_cache_id, strict=False):
+            return next(self.__wrapped__)
+
+
 def wrap_BedrockChatClient__invoke_converse(wrapped, instance, args, kwargs):
     # Pop the current trace out of the request object and resume it on this thread
     try:
         bound_args = bind_args(wrapped, args, kwargs)
         request = bound_args["request"]
         trace_cache_id = request.pop("_nr_trace_id", None)
+        stream = bound_args.get("stream", False)
     except Exception:
         trace_cache_id = None
+        stream = False
 
-    if trace_cache_id:
-        with ContextOf(trace_cache_id=trace_cache_id, strict=False):
-            return wrapped(*args, **kwargs)
-    else:
+    if not trace_cache_id:
         return wrapped(*args, **kwargs)
+
+    with ContextOf(trace_cache_id=trace_cache_id, strict=False):
+        response = wrapped(*args, **kwargs)
+
+    if stream:
+        try:
+            response["stream"] = _BedrockEventStreamContextProxy(response["stream"], trace_cache_id)
+        except Exception:
+            _logger.debug(BEDROCK_CONTEXT_FAILURE_MESSAGE)
+
+    return response
 
 
 def wrap_BedrockChatClient__prepare_options(wrapped, instance, args, kwargs):

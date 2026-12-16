@@ -134,9 +134,7 @@ class BaseClient:
         except Exception:
             data = payload
 
-        return audit_log_entry(
-            (("URL", repr(url)), ("PARAMS", repr(params)), ("HEADERS", repr(headers)), ("DATA", pformat(data)))
-        )
+        return audit_log_entry(url=repr(url), params=repr(params), headers=repr(headers), data=pformat(data))
 
     @staticmethod
     def _supportability_response(status, exc, connection="direct"):
@@ -156,16 +154,16 @@ class BaseClient:
             return
 
         if exc_info:
-            fields = (("Exception", repr(exc_info[1])),)
+            return audit_log_entry(audit_log_id=log_id, exception=repr(exc_info[1]))
         else:
             try:
                 result = json_decode(data)
             except Exception:
                 result = data
 
-            fields = (("STATUS", repr(status)), ("HEADERS", pformat(dict(headers))), ("RESULT", pformat(result)))
-
-        return audit_log_entry(fields, audit_log_id=log_id)
+            return audit_log_entry(
+                audit_log_id=log_id, status=repr(status), headers=pformat(dict(headers)), result=pformat(result)
+            )
 
     def send_request(
         self, method="POST", path="/agent_listener/invoke_raw_method", params=None, headers=None, payload=None

@@ -60,7 +60,7 @@ def _writer(path, tag):
     # A no-op in a forked child, which inherits the parent's handler.
     initialize_audit_logging(path)
     for _ in range(WRITES):
-        audit_log_entry((("TAG", tag), ("DATA", tag * SIZE)), audit_log_id=None)
+        audit_log_entry(audit_log_id=None, tag=tag, data=tag * SIZE)
 
 
 def _assert_entries_intact(path, tags):
@@ -81,7 +81,7 @@ def _assert_entries_intact(path, tags):
 
 
 def test_entry_format(audit_log):
-    audit_log_entry((("URL", "'https://example.com'"), ("DATA", "{'a': 1}")), audit_log_id=7)
+    audit_log_entry(audit_log_id=7, url="'https://example.com'", data="{'a': 1}")
 
     assert re.fullmatch(
         rf"TIME: '\d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d'\n\n"
@@ -95,14 +95,14 @@ def test_entry_format(audit_log):
 
 
 def test_entry_without_id(audit_log):
-    audit_log_entry((("STATUS", "200"),), audit_log_id=None)
+    audit_log_entry(audit_log_id=None, status="200")
 
     assert "ID: " not in audit_log.getvalue().replace("PID: ", "")
 
 
 def test_entry_allocates_id_by_default(audit_log):
-    first = audit_log_entry((("STATUS", "200"),))
-    second = audit_log_entry((("STATUS", "200"),))
+    first = audit_log_entry(status="200")
+    second = audit_log_entry(status="200")
 
     assert isinstance(first, int)
     assert isinstance(second, int)
@@ -111,8 +111,8 @@ def test_entry_allocates_id_by_default(audit_log):
 
 
 def test_entry_returns_explicit_id(audit_log):
-    assert audit_log_entry((("STATUS", "200"),), audit_log_id=7) == 7
-    assert audit_log_entry((("STATUS", "200"),), audit_log_id=None) is None
+    assert audit_log_entry(audit_log_id=7, status="200") == 7
+    assert audit_log_entry(audit_log_id=None, status="200") is None
 
 
 def test_audit_log_ids_are_unique_across_threads():
@@ -148,7 +148,7 @@ def test_appends_to_existing_file(fresh_audit_logger, tmp_path):
 
     initialize_audit_logging(str(path))
     assert audit_log_enabled()
-    audit_log_entry((("STATUS", "200"),))
+    audit_log_entry(status="200")
 
     contents = path.read_text()
     assert contents.startswith("*\nTIME: ")
@@ -161,7 +161,7 @@ def test_initializes_only_once(fresh_audit_logger, tmp_path):
 
     initialize_audit_logging(str(first))
     initialize_audit_logging(str(second))
-    audit_log_entry((("STATUS", "200"),))
+    audit_log_entry(status="200")
 
     assert "STATUS: 200" in first.read_text()
     assert not second.exists()
@@ -177,7 +177,7 @@ def test_entries_not_written_to_agent_log(fresh_audit_logger, tmp_path):
     agent_logger.setLevel(logging.DEBUG)
     try:
         initialize_audit_logging(str(tmp_path / "audit.log"))
-        audit_log_entry((("DATA", "audit-only-payload"),))
+        audit_log_entry(data="audit-only-payload")
     finally:
         agent_logger.removeHandler(handler)
         agent_logger.setLevel(level)
@@ -193,7 +193,7 @@ def test_entries_written_with_agent_log_level_above_info(fresh_audit_logger, tmp
     agent_logger.setLevel(logging.ERROR)
     try:
         initialize_audit_logging(str(tmp_path / "audit.log"))
-        audit_log_entry((("DATA", "payload"),))
+        audit_log_entry(data="payload")
     finally:
         agent_logger.setLevel(level)
 

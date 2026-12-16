@@ -90,9 +90,10 @@ def _next_audit_log_id():
 _AUTOMATIC = object()
 
 
-def audit_log_entry(fields, *, audit_log_id=_AUTOMATIC):
-    """Write one entry: the time, ID, and PID, then each ``(label, text)`` field.
+def audit_log_entry(*, audit_log_id=_AUTOMATIC, **fields):
+    """Write one entry: the time, ID, and PID, then each field in the order given.
 
+    Each keyword argument is a field, labelled with its name in upper case.
     Each section is followed by a blank line, and the entry ends with a
     separator line.
 
@@ -109,7 +110,7 @@ def audit_log_entry(fields, *, audit_log_id=_AUTOMATIC):
     if audit_log_id is not None:
         sections.append(f"ID: {audit_log_id!r}")
     sections.append(f"PID: {os.getpid()!r}")
-    sections.extend(f"{label}: {text}" for label, text in fields)
+    sections.extend(f"{name.upper()}: {text}" for name, text in fields.items())
     sections.append(_SEPARATOR)
 
     # The handler's terminator supplies the newline ending the final blank line.

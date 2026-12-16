@@ -603,12 +603,10 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
             request_body = bound_args.get("data")
 
             audit_log_id = audit_log_entry(
-                (
-                    ("URL", repr(bound_args.get("url"))),
-                    ("HEADERS", pformat(request_headers)),
-                    ("BYTE COUNT", repr(len(request_body) if request_body else 0)),
-                    ("DATA", base64_encode(request_body)),
-                )
+                url=repr(bound_args.get("url")),
+                headers=pformat(request_headers),
+                byte_count=repr(len(request_body) if request_body else 0),
+                data=base64_encode(request_body),
             )
         except Exception:
             _logger.debug("Failed to write OTLP request to the audit log.", exc_info=True)
@@ -621,13 +619,11 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
     try:
         response_body = result.content()
         audit_log_entry(
-            (
-                ("STATUS", repr(result.status_code)),
-                ("HEADERS", pformat(dict(result.headers()))),
-                ("BYTE COUNT", repr(len(response_body) if response_body else 0)),
-                ("RESULT", f"[{base64_encode(response_body)}]"),
-            ),
             audit_log_id=audit_log_id,
+            status=repr(result.status_code),
+            headers=pformat(dict(result.headers())),
+            byte_count=repr(len(response_body) if response_body else 0),
+            result=f"[{base64_encode(response_body)}]",
         )
     except Exception:
         _logger.debug("Failed to write OTLP response to the audit log.", exc_info=True)

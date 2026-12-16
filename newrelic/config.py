@@ -49,7 +49,7 @@ from newrelic.common.opentelemetry_tracers import (
     OPENTELEMETRY_ONLY_TRACERS_TO_NR_HOOKS,
     TEMPORARILY_DISABLED_OPENTELEMETRY_FRAMEWORKS,
 )
-from newrelic.common.package_version_utils import get_package_version
+from newrelic.common.package_version_utils import _is_installed
 from newrelic.core import trace_cache
 from newrelic.core.agent_control_health import (
     HealthStatus,
@@ -4725,14 +4725,6 @@ _instrumentation_done = False
 def _reset_instrumentation_done():
     global _instrumentation_done
     _instrumentation_done = False
-
-
-def _is_installed(req):
-    version = get_package_version(req)
-
-    if version:
-        return True
-    return False
 
 
 def _tracer_include_and_exclude_filter():

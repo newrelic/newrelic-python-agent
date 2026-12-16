@@ -23,7 +23,7 @@ import traceback
 from functools import partial
 
 from newrelic.common.object_names import callable_name
-from newrelic.config import _is_installed
+from newrelic.common.package_version_utils import _is_installed
 from newrelic.core.agent_control_health import (
     HealthStatus,
     agent_control_health_instance,

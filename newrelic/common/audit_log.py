@@ -64,14 +64,14 @@ def initialize_audit_logging(audit_log_file):
     global _initialized
 
     with _lock:
-        if _initialized:
+        if _initialized or not audit_log_file:
             return
 
-        if audit_log_file:
-            try:
-                _initialize_file_logging(audit_log_file)
-            except Exception:
-                _logger.exception("Audit logging disabled as unable to create audit log file %r.", audit_log_file)
+        try:
+            _initialize_file_logging(audit_log_file)
+        except Exception:
+            _logger.exception("Audit logging disabled as unable to create audit log file %r.", audit_log_file)
+            return
 
         _initialized = True
 

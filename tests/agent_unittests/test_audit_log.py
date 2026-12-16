@@ -142,6 +142,26 @@ def test_disabled_when_audit_log_file_cannot_be_opened(fresh_audit_logger, tmp_p
     assert not audit_log_enabled()
 
 
+def test_initializes_after_call_without_audit_log_file(fresh_audit_logger, tmp_path):
+    path = tmp_path / "audit.log"
+
+    initialize_audit_logging(None)
+    initialize_audit_logging(str(path))
+    audit_log_entry(status="200")
+
+    assert "STATUS: 200" in path.read_text()
+
+
+def test_initializes_after_audit_log_file_cannot_be_opened(fresh_audit_logger, tmp_path):
+    path = tmp_path / "audit.log"
+
+    initialize_audit_logging(str(tmp_path / "missing" / "audit.log"))
+    initialize_audit_logging(str(path))
+    audit_log_entry(status="200")
+
+    assert "STATUS: 200" in path.read_text()
+
+
 def test_appends_to_existing_file(fresh_audit_logger, tmp_path):
     path = tmp_path / "audit.log"
     path.write_text("*\n")

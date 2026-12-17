@@ -33,7 +33,7 @@ def test_audit_logging(audit_log):
 
     audit_log_contents = audit_log.getvalue()
 
-    # The OTLP request and its response are logged as separate entries paired by ID
+    # Request and response entries share an ID.
     request = re.search(r"^ID: (\d+)\n\nPID: \d+\n\nURL: '[^']*v1/metrics'", audit_log_contents, flags=re.MULTILINE)
     assert request, audit_log_contents
     assert re.search(rf"^ID: {request.group(1)}\n\nPID: \d+\n\nSTATUS: ", audit_log_contents, flags=re.MULTILINE), (

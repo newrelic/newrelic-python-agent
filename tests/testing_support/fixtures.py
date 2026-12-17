@@ -1442,11 +1442,9 @@ def newrelic_caplog(caplog):
 
 @pytest.fixture
 def audit_log():
-    """Capture the audit log entries written during a test.
+    """Yield a stream capturing audit log entries.
 
-    The audit log file is attached once when the agent initializes, so
-    overriding the audit_log_file setting in a test has no effect. This
-    attaches an in-memory stream instead and yields it.
+    The setting audit_log_file is only read at agent init, so overriding it in a test has no effect.
     """
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)

@@ -12,15 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Audit log of the requests the agent sends to New Relic and their responses.
+"""Audit log of agent requests to New Relic and their responses.
 
-Entries are written through a dedicated stdlib logger, one log record per
-entry, so the file handler writes each entry with a single write call. The
-handler lock keeps threads from interleaving entries, and the file being
-opened in append mode keeps processes from interleaving them.
-
-The logger is named under the ``newrelic`` namespace, which the agent's
-logging instrumentation skips, so entries are never forwarded as log events.
+Each entry is one log record, so one write: the handler lock prevents
+interleaving across threads, and append mode across processes. The logger is
+under ``newrelic``, which agent log forwarding instrumentation skips.
 """
 
 import itertools
@@ -34,11 +30,10 @@ _logger = logging.getLogger(__name__)
 _audit_logger = logging.getLogger("newrelic.audit_log")
 _audit_logger.addHandler(logging.NullHandler())
 
-# Entries must not reach the agent log file through the parent logger.
+# Keep entries out of the agent log.
 _audit_logger.propagate = False
 
-# Entries are logged at INFO. Until an audit log file is attached, the logger
-# sits above that level so callers can skip building entries.
+# Entries log at INFO, so audit_log_enabled() is False until a file is attached.
 _audit_logger.setLevel(logging.WARNING)
 
 _lock = threading.Lock()
@@ -86,22 +81,15 @@ def _next_audit_log_id():
         return next(_audit_log_ids)
 
 
-# Default for audit_log_entry's audit_log_id, requesting a newly allocated ID.
+# Default audit_log_id: allocate a new one.
 _AUTOMATIC = object()
 
 
 def audit_log_entry(*, audit_log_id=_AUTOMATIC, **fields):
-    """Write one entry: the time, ID, and PID, then each field in the order given.
+    """Write an entry: TIME, ID, PID, then each field as ``NAME: text`` in call order.
 
-    Each keyword argument is a field, labelled with its name in upper case.
-    Each section is followed by a blank line, and the entry ends with a
-    separator line.
-
-    By default the entry gets a newly allocated ID. To pair a response entry
-    with its request entry, pass the ID returned when writing the request. An
-    ID of ``None`` omits the ID line.
-
-    Returns the ID written, or ``None`` if the entry has no ID.
+    ``audit_log_id`` defaults to a new ID; ``None`` omits the line. Returns the ID
+    used, for pairing a response with its request.
     """
     if audit_log_id is _AUTOMATIC:
         audit_log_id = _next_audit_log_id()
@@ -113,6 +101,6 @@ def audit_log_entry(*, audit_log_id=_AUTOMATIC, **fields):
     sections.extend(f"{name.upper()}: {text}" for name, text in fields.items())
     sections.append(_SEPARATOR)
 
-    # The handler's terminator supplies the newline ending the final blank line.
+    # The handler's terminator ends the final blank line.
     _audit_logger.info("%s\n", "\n\n".join(sections))
     return audit_log_id

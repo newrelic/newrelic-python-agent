@@ -667,7 +667,7 @@ def test_audit_logging(server, insecure_server, client_cls, proxy_host, exceptio
     else:
         assert not internal_metrics
 
-    # Verify the request and its response or exception were both logged
+    # One request entry, one response or exception entry.
     audit_log_contents = audit_log.getvalue()
     assert prefix in audit_log_contents
     assert len(re.findall(r"^ID: ", audit_log_contents, flags=re.MULTILINE)) == 2

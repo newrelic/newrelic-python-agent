@@ -588,10 +588,8 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
     except Exception:
         _logger.debug("Failed to count OTLP transport request.", exc_info=True)
 
-    # The OTel exporter sends these requests itself rather than through the
-    # agent's HTTP clients, so the entries are written here, sharing the agent
-    # clients' audit log IDs and entry format. The ID stays None unless the
-    # request entry is written, as a response entry would have nothing to pair with.
+    # The OTel exporter bypasses the agent's HTTP clients, so audit here.
+    # A response is only logged if its request was.
     audit_log_id = None
     if audit_log_enabled():
         try:

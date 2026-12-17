@@ -122,7 +122,7 @@ def test_audit_log_not_forwarded_inside_transaction(audit_log):
 
     test()
 
-    # Local decorating would have appended NR-LINKING metadata to the entry.
+    # Local decorating would append NR-LINKING metadata.
     assert "DATA: audit-payload\n\n" in audit_log.getvalue()
     assert "NR-LINKING" not in audit_log.getvalue()
 

@@ -33,8 +33,7 @@ from newrelic.common.audit_log import (
 
 WRITES = 15
 
-# Larger than the I/O buffers, so an entry written in pieces would show up as
-# interleaving between writers.
+# Exceeds the I/O buffers, so a split write would show as interleaving.
 SIZE = 4 * io.DEFAULT_BUFFER_SIZE
 
 ENTRY = re.compile(r"TIME: '[^']*'\n\nPID: \d+\n\nTAG: (?P<tag>\w)\n\nDATA: (?P<data>\w+)\n\n={78}\n\n")
@@ -57,7 +56,6 @@ def fresh_audit_logger(monkeypatch):
 
 
 def _writer(path, tag):
-    # A no-op in a forked child, which inherits the parent's handler.
     initialize_audit_logging(path)
     for _ in range(WRITES):
         audit_log_entry(audit_log_id=None, tag=tag, data=tag * SIZE)

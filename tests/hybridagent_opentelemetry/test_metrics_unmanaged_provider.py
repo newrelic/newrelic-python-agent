@@ -159,6 +159,9 @@ def test_user_resource_is_not_modified_and_nr_resource_is_exported():
 
     # ...while New Relic's export carries the NR resource,
     # in addition to the user's attributes.
-    exported = {key_value.key: key_value.value.string_value for key_value in metric_events[-1].resource_metrics[-1].resource.attributes}
+    exported = {
+        key_value.key: key_value.value.string_value
+        for key_value in metric_events[-1].resource_metrics[-1].resource.attributes
+    }
     assert exported["service.name"] == application_instance().settings.app_name
     assert exported["user.attr"] == "user-value"

@@ -292,6 +292,7 @@ def instrument_util_http(module):
 #   Meter Instrumentation
 ###########################################
 
+
 def _has_nr_reader(meter_provider):
     return getattr(meter_provider, "_nr_reader_attached", False) is True
 
@@ -342,7 +343,7 @@ def _subscribe_meter_provider(settings, meter_provider):
     # be silently dropped if the process exits before that interval elapses.
     meter_provider.add_metric_reader(nr_reader)
     meter_provider._metric_readers = [*list(meter_provider._metric_readers), nr_reader]
-    setattr(meter_provider, "_nr_reader_attached", True)
+    meter_provider._nr_reader_attached = True
 
     if not application._agent._meter_provider:
         application._agent._meter_provider = meter_provider
@@ -393,7 +394,7 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
     result = wrapped(**bound_args)
 
     try:
-        setattr(instance, "_nr_reader_attached", True)
+        instance._nr_reader_attached = True
 
         if application._agent._meter_provider is None:
             application._agent._meter_provider = instance

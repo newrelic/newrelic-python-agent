@@ -125,24 +125,26 @@ def test_exporter_endpoint_and_resource_follow_connected_settings(monkeypatch):
     exporter = nr_reader._exporter
 
     exported = []
-    monkeypatch.setattr(
-        type(exporter).__mro__[1], "export", lambda self, data, *a, **kw: exported.append(data) or "ok"
-    )
+    monkeypatch.setattr(type(exporter).__mro__[1], "export", lambda self, data, *a, **kw: exported.append(data) or "ok")
 
     data = MetricsData(
-        resource_metrics=[ResourceMetrics(resource=Resource({"user.attr": "otel_user"}), scope_metrics=[], schema_url="")]
+        resource_metrics=[
+            ResourceMetrics(resource=Resource({"user.attr": "otel_user"}), scope_metrics=[], schema_url="")
+        ]
     )
 
     unconnected = SimpleNamespace(
         settings=SimpleNamespace(host=settings.host, port=settings.port, otlp_resource_attributes={})
     )
     monkeypatch.setattr(nr_otel, "application_instance", lambda *a, **kw: unconnected)
-    
+
     exporter.export(data)
     assert "entity.guid" not in exported[-1].resource_metrics[0].resource.attributes
 
     connected = SimpleNamespace(
-        settings=SimpleNamespace(host="connect-host.example.com", port=8443, otlp_resource_attributes={"entity.guid": "GUID"})
+        settings=SimpleNamespace(
+            host="connect-host.example.com", port=8443, otlp_resource_attributes={"entity.guid": "GUID"}
+        )
     )
     monkeypatch.setattr(nr_otel, "application_instance", lambda *a, **kw: connected)
 

@@ -937,7 +937,7 @@ class Application:
                 self._global_events_account += 1
                 self._stats_engine.record_dimensional_metric(name, value, tags)
 
-    def record_custom_event(self, event_type, params):
+    def record_custom_event(self, event_type, params, max_value_length=None):
         if not self._active_session:
             return
 
@@ -946,7 +946,7 @@ class Application:
         if settings is None or not settings.custom_insights_events.enabled:
             return
 
-        event = create_custom_event(event_type, params, settings=settings)
+        event = create_custom_event(event_type, params, settings=settings, max_value_length=max_value_length)
 
         if event:
             with self._stats_custom_lock:

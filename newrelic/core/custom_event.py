@@ -128,7 +128,7 @@ def process_event_timestamp(name, timestamp):
     return int(1000.0 * time.time())
 
 
-def create_custom_event(event_type, params, settings=None, is_ml_event=False):
+def create_custom_event(event_type, params, settings=None, is_ml_event=False, max_value_length=None):
     """Creates a valid custom event.
 
     Ensures that the custom event has a valid name, and also checks
@@ -142,6 +142,8 @@ def create_custom_event(event_type, params, settings=None, is_ml_event=False):
         settings: Optional config settings.
         is_ml_event (bool): Boolean indicating whether create_custom_event was called from
         record_ml_event for truncation purposes
+        max_value_length (int): Optional limit on attribute value length that replaces
+        custom_insights_events.max_attribute_value for this event.
 
     Returns:
         Custom event (list of 2 dicts), if successful.
@@ -163,11 +165,12 @@ def create_custom_event(event_type, params, settings=None, is_ml_event=False):
                 max_length = MAX_ML_ATTRIBUTE_LENGTH
                 max_num_attrs = MAX_NUM_ML_USER_ATTRIBUTES
             else:
-                max_length = (
-                    settings.custom_insights_events.max_attribute_value
-                    if not (NO_LIMIT_LLM_EVENT_TYPE.get(name) == k)
-                    else None
-                )
+                if NO_LIMIT_LLM_EVENT_TYPE.get(name) == k:
+                    max_length = None
+                elif max_value_length is not None:
+                    max_length = max_value_length
+                else:
+                    max_length = settings.custom_insights_events.max_attribute_value
                 max_num_attrs = MAX_NUM_USER_ATTRIBUTES
             key, value = process_user_attribute(k, v, max_length=max_length)
             if key:

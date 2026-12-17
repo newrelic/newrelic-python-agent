@@ -17,7 +17,10 @@ import logging
 import sys
 import time
 import uuid
+from base64 import b64encode
+from collections.abc import Mapping
 from contextlib import contextmanager
+from dataclasses import asdict, is_dataclass
 
 try:
     from opentelemetry import trace as otel_api_trace
@@ -117,6 +120,32 @@ def span_kind_mapping(kind):
         otel_api_trace.SpanKind.CONSUMER: "consumer",
     }
     return mapping.get(kind, "internal")
+
+
+def _json_default(value):
+    # Check Mapping before dataclass: GenAI message types are Mapping dataclasses,
+    # and dict() keeps only the fields they have set, where asdict() adds the rest as None.
+    if isinstance(value, Mapping):
+        return dict(value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return asdict(value)
+    if isinstance(value, (bytes, bytearray)):
+        return b64encode(value).decode()
+    return str(value)
+
+
+def _serialize_attribute_value(key, value):
+    """Return a structured gen_ai.* attribute value as a JSON string.
+    Other values are returned unchanged."""
+    try:
+        if not key.startswith("gen_ai."):
+            return value
+        if isinstance(value, (Mapping, list, tuple)) or (is_dataclass(value) and not isinstance(value, type)):
+            return json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=_json_default)
+    except Exception:
+        # Fall back to the agent's usual str() conversion.
+        _logger.debug("Unable to serialize OpenTelemetry attribute %s as JSON.", key, exc_info=True)
+    return value
 
 
 class Span(otel_api_trace.Span):
@@ -282,7 +311,7 @@ class Span(otel_api_trace.Span):
         # multiple times.
         for key, value in opentelemetry_attributes.items():
             if key not in self.nr_trace.agent_attributes:
-                self.nr_trace.add_custom_attribute(key, value)
+                self.nr_trace.add_custom_attribute(key, _serialize_attribute_value(key, value))
 
     def add_event(self, name, attributes=None, timestamp=None):
         """Add an event to the current span.

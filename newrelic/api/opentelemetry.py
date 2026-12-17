@@ -20,7 +20,7 @@ import uuid
 from base64 import b64encode
 from collections.abc import Mapping
 from contextlib import contextmanager
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, is_dataclass, replace
 
 try:
     from opentelemetry import trace as otel_api_trace
@@ -1095,7 +1095,32 @@ def meter_provider_resource_and_reader_generator(settings):
             session = requests.Session()
             session.proxies.update(proxies)
 
-        exporter = OTLPMetricExporter(
+        class _NewRelicMetricExporter(OTLPMetricExporter):
+            """
+            Applies the New Relic resource at export time only, so the user's
+            MeterProvider resource and any of the user's own readers are untouched.
+            """
+
+            def export(self, metrics_data, *args, **kwargs):
+                metrics_data = replace(
+                    metrics_data,
+                    resource_metrics=[
+                        replace(rm, resource=rm.resource.merge(resource))
+                        for rm in metrics_data.resource_metrics
+                    ],
+                )
+                return super().export(metrics_data, *args, **kwargs)
+
+        resource = Resource.create(
+            attributes={
+                "service.name": settings.app_name,
+                "telemetry.sdk.language": "python",
+                "service.instance.id": str(uuid.uuid4()),
+                **settings.otlp_resource_attributes,
+            }
+        )
+
+        exporter = _NewRelicMetricExporter(
             # `port` will default to 443, but audit log will
             # show `0` for port unless otherwise specified.
             endpoint=f"https://{settings.host}:{settings.port or 443}/v1/metrics",
@@ -1115,14 +1140,6 @@ def meter_provider_resource_and_reader_generator(settings):
         )
         reader = PeriodicExportingMetricReader(
             exporter, export_interval_millis=export_interval, export_timeout_millis=export_timeout
-        )
-        resource = Resource.create(
-            attributes={
-                "service.name": settings.app_name,
-                "telemetry.sdk.language": "python",
-                "service.instance.id": str(uuid.uuid4()),
-                **settings.otlp_resource_attributes,
-            }
         )
         return resource, reader
     except Exception as exc:

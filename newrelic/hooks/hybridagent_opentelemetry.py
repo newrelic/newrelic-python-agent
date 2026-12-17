@@ -326,12 +326,12 @@ def _subscribe_meter_provider(settings, meter_provider):
 
     from newrelic.api.opentelemetry import meter_provider_resource_and_reader_generator
 
+    # The NR resource is applied by the NR exporter at export time,
+    # so the user's MeterProvider resource is left untouched.
     nr_resource, nr_reader = meter_provider_resource_and_reader_generator(settings)
 
     if not nr_resource or not nr_reader:
         return
-
-    meter_provider._update_resource(nr_resource)
 
     # add_metric_reader() only wires nr_reader into live measurement routing;
     # it does not add it to _metric_readers, which is the list that
@@ -387,8 +387,6 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
 
     result = wrapped(**bound_args)
 
-    # resource attributes can be done after the MeterProvider is initialized
-    instance._update_resource(nr_resource)
     setattr(instance, "_nr_reader_attached", True)
 
     if application._agent._meter_provider is None:

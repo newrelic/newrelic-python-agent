@@ -112,3 +112,30 @@ def test_get_meter_provider_retrofits_unmanaged_provider():
             assert_counters_exported(provider, metric_events, [("get_meter_provider_counter", 9, {})])
     finally:
         application._agent._meter_provider = previous_meter_provider
+
+
+def test_subscribe_meter_provider_twice_attaches_one_reader():
+    from newrelic.hooks.hybridagent_opentelemetry import _subscribe_meter_provider
+
+    provider = _unmanaged_meter_provider()
+    settings = application_instance().settings
+
+    _subscribe_meter_provider(settings, provider)
+    assert provider._nr_reader_attached is True
+
+    # The tag, not `entity.guid` in the resource, must prevent a duplicate reader.
+    _subscribe_meter_provider(settings, provider)
+
+    assert len(list(provider._metric_readers)) == 1
+
+
+def test_wrapped_meter_provider_is_not_resubscribed():
+    from newrelic.hooks.hybridagent_opentelemetry import _subscribe_meter_provider
+
+    provider = MeterProvider()  # goes through wrap_MeterProvider
+    assert provider._nr_reader_attached is True
+    readers_before = list(provider._metric_readers)
+
+    _subscribe_meter_provider(application_instance().settings, provider)
+
+    assert list(provider._metric_readers) == readers_before

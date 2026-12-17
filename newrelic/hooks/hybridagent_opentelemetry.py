@@ -291,6 +291,9 @@ def instrument_util_http(module):
 #   Meter Instrumentation
 ###########################################
 
+def _has_nr_reader(meter_provider):
+    return getattr(meter_provider, "_nr_reader_attached", False) is True
+
 
 def _subscribe_meter_provider(settings, meter_provider):
     """
@@ -302,9 +305,8 @@ def _subscribe_meter_provider(settings, meter_provider):
         # a proxy MeterProvider will be passed in, so we need to exit early.
         return
 
-    # Exit early if the meter provider already has an `entity.guid` set,
-    # since this means it is already configured with a New Relic resource.
-    if hasattr(meter_provider, "_sdk_config") and "entity.guid" in meter_provider._sdk_config.resource.attributes:
+    # Exit early if a New Relic reader was already attached to this provider.
+    if _has_nr_reader(meter_provider):
         return
 
     # Check to see if there are any values in the include/exclude
@@ -339,6 +341,7 @@ def _subscribe_meter_provider(settings, meter_provider):
     # be silently dropped if the process exits before that interval elapses.
     meter_provider.add_metric_reader(nr_reader)
     meter_provider._metric_readers = [*list(meter_provider._metric_readers), nr_reader]
+    setattr(meter_provider, "_nr_reader_attached", True)
 
     if not application._agent._meter_provider:
         application._agent._meter_provider = meter_provider
@@ -358,7 +361,7 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
         return wrapped(*args, **kwargs)
 
     # Logic to avoid adding duplicate NR metric readers to the MeterProvider
-    if hasattr(instance, "_sdk_config") and "entity.guid" in instance._sdk_config.resource.attributes:
+    if _has_nr_reader(instance):
         return wrapped(*args, **kwargs)
 
     from newrelic.api.opentelemetry import meter_provider_resource_and_reader_generator, views_generator
@@ -386,6 +389,7 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
 
     # resource attributes can be done after the MeterProvider is initialized
     instance._update_resource(nr_resource)
+    setattr(instance, "_nr_reader_attached", True)
 
     if application._agent._meter_provider is None:
         application._agent._meter_provider = instance

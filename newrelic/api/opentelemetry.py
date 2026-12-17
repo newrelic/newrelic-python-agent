@@ -16,9 +16,9 @@ import json
 import logging
 import sys
 import time
+import uuid
 from base64 import b64encode
 from collections.abc import Mapping
-import uuid
 from contextlib import contextmanager
 from dataclasses import asdict, is_dataclass
 

@@ -18,53 +18,89 @@ import pytest
 
 import newrelic.config
 import newrelic.core.agent
-import newrelic.core.application
 from newrelic.core.application import Application
 
 
 class FakeInstrumentor:
-    instrument_calls = 0
+    calls = []
 
     def instrument(self, **kwargs):
-        type(self).instrument_calls += 1
+        type(self).calls.append(kwargs)
+
+
+class FailingInstrumentor:
+    def instrument(self, **kwargs):
+        raise RuntimeError("instrumentor failure")
 
 
 class FakeEntryPoint:
-    name = "fake"
+    def __init__(self, name="fake", instrumentor=FakeInstrumentor):
+        self.name = name
+        self._instrumentor = instrumentor
 
     def load(self):
-        return FakeInstrumentor
+        return self._instrumentor
+
+
+TRACER_PROVIDER = object()
+METER_PROVIDER = object()
 
 
 @pytest.fixture
 def patched_otel(monkeypatch):
-    FakeInstrumentor.instrument_calls = 0
+    FakeInstrumentor.calls = []
     monkeypatch.setattr(newrelic.config, "opentelemetry_entrypoints", [FakeEntryPoint()])
-    monkeypatch.setattr(newrelic.core.application, "_is_installed", lambda name: True)
-    monkeypatch.setattr(newrelic.core.agent, "opentelemetry_tracer_provider", lambda settings: object())
-    monkeypatch.setattr(newrelic.core.agent, "opentelemetry_meter_provider", lambda settings: object())
+    monkeypatch.setattr(newrelic.config, "_is_installed", lambda name: True)
+    monkeypatch.setattr(newrelic.core.agent, "opentelemetry_tracer_provider", lambda settings: TRACER_PROVIDER)
+    monkeypatch.setattr(newrelic.core.agent, "opentelemetry_meter_provider", lambda settings: METER_PROVIDER)
 
 
-def _settings(enabled):
-    return SimpleNamespace(opentelemetry=SimpleNamespace(enabled=enabled))
+def _set_enabled(monkeypatch, enabled):
+    monkeypatch.setattr(newrelic.config, "_settings", SimpleNamespace(opentelemetry=SimpleNamespace(enabled=enabled)))
 
 
-def test_instrumentors_run_only_once_across_reconnects(patched_otel):
-    app = Application("Python Agent Test (OTel Instrumentors)")
-    settings = _settings(enabled=True)
+def test_instrumentors_run_synchronously_with_both_providers(patched_otel, monkeypatch):
+    _set_enabled(monkeypatch, True)
 
-    app._process_opentelemetry_instrumentors(settings)
-    app._process_opentelemetry_instrumentors(settings)  # Simulates a reconnect
+    newrelic.config._process_opentelemetry_instrumentors()
 
-    assert FakeInstrumentor.instrument_calls == 1
+    assert FakeInstrumentor.calls == [{"tracer_provider": TRACER_PROVIDER, "meter_provider": METER_PROVIDER}]
 
 
-def test_instrumentors_skipped_when_disabled(patched_otel):
-    app = Application("Python Agent Test (OTel Instrumentors)")
+def test_instrumentors_skipped_when_disabled(patched_otel, monkeypatch):
+    _set_enabled(monkeypatch, False)
 
-    app._process_opentelemetry_instrumentors(_settings(enabled=False))
+    newrelic.config._process_opentelemetry_instrumentors()
 
-    assert FakeInstrumentor.instrument_calls == 0
-    # A disabled run must not consume the one-time guard.
-    app._process_opentelemetry_instrumentors(_settings(enabled=True))
-    assert FakeInstrumentor.instrument_calls == 1
+    assert FakeInstrumentor.calls == []
+
+
+def test_failing_instrumentor_does_not_stop_others(patched_otel, monkeypatch):
+    _set_enabled(monkeypatch, True)
+    monkeypatch.setattr(
+        newrelic.config,
+        "opentelemetry_entrypoints",
+        [FakeEntryPoint("failing", FailingInstrumentor), FakeEntryPoint("fake")],
+    )
+
+    newrelic.config._process_opentelemetry_instrumentors()
+
+    assert len(FakeInstrumentor.calls) == 1
+
+
+def test_provider_creation_failure_is_not_raised(patched_otel, monkeypatch):
+    _set_enabled(monkeypatch, True)
+
+    def boom(settings):
+        raise RuntimeError("provider failure")
+
+    monkeypatch.setattr(newrelic.core.agent, "opentelemetry_tracer_provider", boom)
+
+    newrelic.config._process_opentelemetry_instrumentors()
+
+    assert FakeInstrumentor.calls == []
+
+
+def test_application_does_not_instrument_on_connect():
+    # Instrumentors are set up once at initialize() and must not re-run on (re)connect.
+    assert not hasattr(Application, "_process_opentelemetry_instrumentors")

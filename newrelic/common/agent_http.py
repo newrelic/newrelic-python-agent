@@ -13,17 +13,16 @@
 # limitations under the License.
 
 import logging
-import os
 import sys
 import time
 import zlib
 from pathlib import Path
-from pprint import pprint
+from pprint import pformat
 from typing import ClassVar
 
 from newrelic import version
 from newrelic.common import certs
-from newrelic.common.audit_log_lock import audit_log_lock
+from newrelic.common.audit_log import audit_log_enabled, audit_log_entry
 from newrelic.common.encoding_utils import json_decode, json_encode, obfuscate_license_key
 from newrelic.common.object_names import callable_name
 from newrelic.common.object_wrapper import patch_function_wrapper
@@ -76,8 +75,6 @@ def _urllib3_ssl_recursion_workaround(wrapped, instance, args, kwargs):
 
 
 class BaseClient:
-    AUDIT_LOG_ID = 0
-
     def __init__(
         self,
         host,
@@ -94,11 +91,9 @@ class BaseClient:
         compression_level=None,
         compression_method="gzip",
         max_payload_size_in_bytes=1000000,
-        audit_log_fp=None,
         default_content_encoding_header="Identity",
     ):
         self._host = host
-        self._audit_log_fp = audit_log_fp
 
     def __enter__(self):
         return self
@@ -117,11 +112,11 @@ class BaseClient:
         pass
 
     @classmethod
-    def log_request(cls, fp, method, url, params, payload, headers, body=None, compression_time=None):
+    def log_request(cls, method, url, params, payload, headers, body=None, compression_time=None):
         cls._supportability_request(params, payload, body, compression_time)
 
-        if not fp:
-            return
+        if not audit_log_enabled():
+            return None
 
         # Obfuscate license key from headers and URL params
         if headers:
@@ -134,44 +129,19 @@ class BaseClient:
             params = params.copy()
             params["license_key"] = obfuscate_license_key(params["license_key"])
 
-        with audit_log_lock(fp):
-            # Maintain a global AUDIT_LOG_ID attached to all class instances
-            cls.AUDIT_LOG_ID += 1
-            audit_log_id = cls.AUDIT_LOG_ID
+        try:
+            data = json_decode(payload.decode("utf-8"))
+        except Exception:
+            data = payload
 
-            print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=fp)
-            print(file=fp)
-            print(f"ID: {audit_log_id!r}", file=fp)
-            print(file=fp)
-            print(f"PID: {os.getpid()!r}", file=fp)
-            print(file=fp)
-            print(f"URL: {url!r}", file=fp)
-            print(file=fp)
-            print(f"PARAMS: {params!r}", file=fp)
-            print(file=fp)
-            print(f"HEADERS: {headers!r}", file=fp)
-            print(file=fp)
-            print("DATA:", end=" ", file=fp)
-
-            try:
-                data = json_decode(payload.decode("utf-8"))
-            except Exception:
-                data = payload
-
-            pprint(data, stream=fp)
-
-            print(file=fp)
-            print(78 * "=", file=fp)
-            print(file=fp)
-
-        return audit_log_id
+        return audit_log_entry(url=repr(url), params=repr(params), headers=repr(headers), data=pformat(data))
 
     @staticmethod
     def _supportability_response(status, exc, connection="direct"):
         pass
 
     @classmethod
-    def log_response(cls, fp, log_id, status, headers, data, connection="direct"):
+    def log_response(cls, log_id, status, headers, data, connection="direct"):
         if not status:
             # Exclude traceback in order to prevent a reference cycle
             exc_info = sys.exc_info()[:2]
@@ -180,37 +150,20 @@ class BaseClient:
 
         cls._supportability_response(status, exc_info and exc_info[0], connection)
 
-        if not fp:
+        if not audit_log_enabled():
             return
 
-        try:
-            result = json_decode(data)
-        except Exception:
-            result = data
+        if exc_info:
+            return audit_log_entry(audit_log_id=log_id, exception=repr(exc_info[1]))
+        else:
+            try:
+                result = json_decode(data)
+            except Exception:
+                result = data
 
-        with audit_log_lock(fp):
-            print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=fp)
-            print(file=fp)
-            print(f"ID: {log_id!r}", file=fp)
-            print(file=fp)
-            print(f"PID: {os.getpid()!r}", file=fp)
-            print(file=fp)
-
-            if exc_info:
-                print(f"Exception: {exc_info[1]!r}", file=fp)
-                print(file=fp)
-            else:
-                print(f"STATUS: {status!r}", file=fp)
-                print(file=fp)
-                print("HEADERS:", end=" ", file=fp)
-                pprint(dict(headers), stream=fp)
-                print(file=fp)
-                print("RESULT:", end=" ", file=fp)
-                pprint(result, stream=fp)
-                print(file=fp)
-
-            print(78 * "=", file=fp)
-            print(file=fp)
+            return audit_log_entry(
+                audit_log_id=log_id, status=repr(status), headers=pformat(dict(headers)), result=pformat(result)
+            )
 
     def send_request(
         self, method="POST", path="/agent_listener/invoke_raw_method", params=None, headers=None, payload=None
@@ -239,7 +192,6 @@ class HttpClient(BaseClient):
         compression_level=None,
         compression_method="gzip",
         max_payload_size_in_bytes=1000000,
-        audit_log_fp=None,
         default_content_encoding_header="Identity",
     ):
         self._host = host
@@ -248,7 +200,6 @@ class HttpClient(BaseClient):
         self._compression_level = compression_level
         self._compression_method = compression_method
         self._max_payload_size_in_bytes = max_payload_size_in_bytes
-        self._audit_log_fp = audit_log_fp
         self._default_content_encoding_header = default_content_encoding_header
 
         self._prefix = ""
@@ -386,11 +337,11 @@ class HttpClient(BaseClient):
             self._connection_attr.close()
             self._connection_attr = None
 
-    def log_request(self, fp, method, url, params, payload, headers, body=None, compression_time=None):
+    def log_request(self, method, url, params, payload, headers, body=None, compression_time=None):
         if not self._prefix:
             url = f"{self.CONNECTION_CLS.scheme}://{self._host}{url}"
 
-        return super().log_request(fp, method, url, params, payload, headers, body, compression_time)
+        return super().log_request(method, url, params, payload, headers, body, compression_time)
 
     @staticmethod
     def _compress(data, method="gzip", level=None):
@@ -430,9 +381,7 @@ class HttpClient(BaseClient):
             elif self._default_content_encoding_header:
                 merged_headers["Content-Encoding"] = self._default_content_encoding_header
 
-        request_id = self.log_request(
-            self._audit_log_fp, "POST", path, params, payload, merged_headers, body, compression_time
-        )
+        request_id = self.log_request("POST", path, params, payload, merged_headers, body, compression_time)
 
         if body and len(body) > self._max_payload_size_in_bytes:
             return 413, b""
@@ -442,12 +391,12 @@ class HttpClient(BaseClient):
                 method, path, fields=params, body=body, headers=merged_headers, **self._urlopen_kwargs
             )
         except urllib3.exceptions.HTTPError as exc:
-            self.log_response(self._audit_log_fp, request_id, 0, None, None, connection)
+            self.log_response(request_id, 0, None, None, connection)
             # All urllib3 HTTP errors should be treated as a network
             # interface exception.
             raise NetworkInterfaceException(exc) from exc
 
-        self.log_response(self._audit_log_fp, request_id, response.status, response.headers, response.data, connection)
+        self.log_response(request_id, response.status, response.headers, response.data, connection)
 
         return response.status, response.data
 
@@ -472,7 +421,6 @@ class InsecureHttpClient(HttpClient):
         compression_level=None,
         compression_method="gzip",
         max_payload_size_in_bytes=1000000,
-        audit_log_fp=None,
         default_content_encoding_header="Identity",
     ):
         proxy = self._parse_proxy(proxy_scheme, proxy_host, None, None, None)
@@ -499,7 +447,6 @@ class InsecureHttpClient(HttpClient):
             compression_level,
             compression_method,
             max_payload_size_in_bytes,
-            audit_log_fp,
             default_content_encoding_header,
         )
 
@@ -596,7 +543,7 @@ class DeveloperModeClient(SupportabilityMixin, BaseClient):
         # Pre-connect and OTLP endpoint requests will not have the fake- prefix, so we forcibly add it just to be sure.
         host = self._host if self._host.startswith("fake-") else f"fake-{self._host}"
         url = f"https://{host}{path}"
-        request_id = self.log_request(self._audit_log_fp, "POST", url, params, payload, headers)
+        request_id = self.log_request("POST", url, params, payload, headers)
 
         # Don't attempt to handle OTLP endpoint requests
         if host == "fake-otlp.nr-data.net":
@@ -614,7 +561,7 @@ class DeveloperModeClient(SupportabilityMixin, BaseClient):
         result = self.RESPONSES[method]
         payload = {"return_value": result}
         response_data = json_encode(payload).encode("utf-8")
-        self.log_response(self._audit_log_fp, request_id, 200, {}, response_data)
+        self.log_response(request_id, 200, {}, response_data)
         return 200, response_data
 
 

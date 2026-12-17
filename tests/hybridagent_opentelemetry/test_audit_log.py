@@ -12,18 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import tempfile
-from pathlib import Path
+import re
 
 from opentelemetry import metrics
 from opentelemetry.sdk.metrics import MeterProvider
-from testing_support.fixtures import override_application_settings
-
-from newrelic.api.application import application_instance
 
 
-@override_application_settings({"audit_log_file": tempfile.NamedTemporaryFile().name})
-def test_audit_logging():
+def test_audit_logging(audit_log):
     provider = MeterProvider()
     metrics.set_meter_provider(provider)
 
@@ -36,7 +31,11 @@ def test_audit_logging():
     for metric_reader in provider._all_metric_readers:
         metric_reader.collect()
 
-    audit_log_path = Path(application_instance().settings.audit_log_file)
+    audit_log_contents = audit_log.getvalue()
 
-    with audit_log_path.open("rb") as f:
-        assert b"v1/metrics" in f.read()
+    # Request and response entries share an ID.
+    request = re.search(r"^ID: (\d+)\n\nPID: \d+\n\nURL: '[^']*v1/metrics'", audit_log_contents, flags=re.MULTILINE)
+    assert request, audit_log_contents
+    assert re.search(rf"^ID: {request.group(1)}\n\nPID: \d+\n\nSTATUS: ", audit_log_contents, flags=re.MULTILINE), (
+        audit_log_contents
+    )

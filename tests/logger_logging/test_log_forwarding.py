@@ -15,16 +15,19 @@
 import logging
 
 from testing_support.fixtures import reset_core_stats_engine
+from testing_support.validators.validate_function_not_called import validate_function_not_called
 from testing_support.validators.validate_log_event_count import validate_log_event_count
 from testing_support.validators.validate_log_event_count_outside_transaction import (
     validate_log_event_count_outside_transaction,
 )
 from testing_support.validators.validate_log_events import validate_log_events
 from testing_support.validators.validate_log_events_outside_transaction import validate_log_events_outside_transaction
+from testing_support.validators.validate_transaction_metrics import validate_transaction_metrics
 
 from newrelic.api.background_task import background_task
 from newrelic.api.time_trace import current_trace
 from newrelic.api.transaction import current_transaction
+from newrelic.common.audit_log import audit_log_entry
 
 
 def set_trace_ids():
@@ -103,3 +106,35 @@ def test_logging_newrelic_logs_not_forwarded(logger):
         assert len(logger.caplog.records) == 1
 
     test()
+
+
+@reset_core_stats_engine()
+def test_audit_log_not_forwarded_inside_transaction(audit_log):
+    @validate_log_event_count(0)
+    @validate_transaction_metrics(
+        "test_log_forwarding:test_audit_log_not_forwarded_inside_transaction.<locals>.test",
+        custom_metrics=[("Logging/lines", None)],
+        background_task=True,
+    )
+    @background_task()
+    def test():
+        audit_log_entry(data="audit-payload")
+
+    test()
+
+    # Local decorating would append NR-LINKING metadata.
+    assert "DATA: audit-payload\n\n" in audit_log.getvalue()
+    assert "NR-LINKING" not in audit_log.getvalue()
+
+
+@reset_core_stats_engine()
+def test_audit_log_not_forwarded_outside_transaction(audit_log):
+    @validate_log_event_count_outside_transaction(0)
+    @validate_function_not_called("newrelic.api.application", "Application.record_custom_metric")
+    def test():
+        audit_log_entry(data="audit-payload")
+
+    test()
+
+    assert "DATA: audit-payload\n\n" in audit_log.getvalue()
+    assert "NR-LINKING" not in audit_log.getvalue()

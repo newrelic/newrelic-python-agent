@@ -13,15 +13,12 @@
 # limitations under the License.
 
 import logging
-import os
-import time
-from pathlib import Path
-from pprint import pprint
+from pprint import pformat
 
 from newrelic.api.application import application_instance
 from newrelic.api.time_trace import current_trace
 from newrelic.api.transaction import current_transaction
-from newrelic.common.audit_log_lock import audit_log_lock
+from newrelic.common.audit_log import audit_log_enabled, audit_log_entry
 from newrelic.common.encoding_utils import base64_encode, obfuscate_license_key
 from newrelic.common.object_wrapper import wrap_function_wrapper
 from newrelic.common.signature import bind_args
@@ -591,95 +588,43 @@ def wrap_HTTPTransport_request(wrapped, instance, args, kwargs):
     except Exception:
         _logger.debug("Failed to count OTLP transport request.", exc_info=True)
 
-    # Only gather the request details if recording audit logs
-    audit_log_path = settings.audit_log_file if settings else None
-    if audit_log_path:
-        # The audit log is written manually due to the slightly different
-        # information being processed by the HTTPClient Session's `log_request`
-        # and `log_response` methods compared to what is needed in the audit
-        # log.  To keep the formatting consistent, the audit log ID is manually
-        # incremented and retrieved for each request when the entry is written.
+    # The OTel exporter bypasses the agent's HTTP clients, so audit here.
+    # A response is only logged if its request was.
+    audit_log_id = None
+    if audit_log_enabled():
         try:
             bound_args = bind_args(wrapped, args, kwargs)
-            url = bound_args.get("url")
-            request_headers = bound_args.get("headers")
+            request_headers = {
+                k: obfuscate_license_key(v) if k.lower() == "api-key" else v
+                for k, v in (bound_args.get("headers") or {}).items()
+            }
             request_body = bound_args.get("data")
-            request_byte_count = len(request_body) if request_body else 0
 
-            if request_headers:
-                request_headers = {
-                    k: obfuscate_license_key(v) if k.lower() == "api-key" else v for k, v in request_headers.items()
-                }
+            audit_log_id = audit_log_entry(
+                url=repr(bound_args.get("url")),
+                headers=pformat(request_headers),
+                byte_count=repr(len(request_body) if request_body else 0),
+                data=base64_encode(request_body),
+            )
         except Exception:
-            _logger.debug("Failed to gather OTLP request details for the audit log.", exc_info=True)
-            # Without the request details the audit log entry can't be written.
-            audit_log_path = None
+            _logger.debug("Failed to write OTLP request to the audit log.", exc_info=True)
 
     result = wrapped(*args, **kwargs)
 
-    if not audit_log_path:
+    if audit_log_id is None:
         return result
 
     try:
         response_body = result.content()
-        response_status_code = result.status_code
-        response_headers = result.headers()
-        response_byte_count = len(response_body) if response_body else 0
-
-        with Path(audit_log_path).open("a") as audit_log_file:
-            with audit_log_lock(audit_log_file):
-                try:
-                    client = application._agent._applications[application.name]._active_session.CLIENT
-                    client.AUDIT_LOG_ID += 1
-                    audit_log_id = client.AUDIT_LOG_ID
-                except Exception:
-                    audit_log_id = None
-
-                # Request
-                print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
-                print(file=audit_log_file)
-
-                if audit_log_id:
-                    print(f"ID: {audit_log_id!r}", file=audit_log_file)
-                    print(file=audit_log_file)
-
-                print(f"PID: {os.getpid()!r}", file=audit_log_file)
-                print(file=audit_log_file)
-                print(f"URL: {url!r}", file=audit_log_file)
-                print(file=audit_log_file)
-                print("HEADERS:", end=" ", file=audit_log_file)
-                pprint(dict(request_headers), stream=audit_log_file)
-                print(file=audit_log_file)
-                print(f"BYTE COUNT: {request_byte_count!r}", file=audit_log_file)
-                print(file=audit_log_file)
-                print(f"DATA: {base64_encode(request_body)}", file=audit_log_file)
-                print(file=audit_log_file)
-                print(78 * "=", file=audit_log_file)
-                print(file=audit_log_file)
-
-                # Response
-                print(f"TIME: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())!r}", file=audit_log_file)
-                print(file=audit_log_file)
-
-                if audit_log_id:
-                    print(f"ID: {audit_log_id!r}", file=audit_log_file)
-                    print(file=audit_log_file)
-
-                print(f"PID: {os.getpid()!r}", file=audit_log_file)
-                print(file=audit_log_file)
-                print(f"STATUS: {response_status_code!r}", file=audit_log_file)
-                print(file=audit_log_file)
-                print("HEADERS:", end=" ", file=audit_log_file)
-                pprint(dict(response_headers), stream=audit_log_file)
-                print(file=audit_log_file)
-                print(f"BYTE COUNT: {response_byte_count!r}", file=audit_log_file)
-                print(file=audit_log_file)
-                print(f"RESULT: [{base64_encode(response_body)}]", file=audit_log_file)
-                print(file=audit_log_file)
-                print(78 * "=", file=audit_log_file)
-                print(file=audit_log_file)
+        audit_log_entry(
+            audit_log_id=audit_log_id,
+            status=repr(result.status_code),
+            headers=pformat(dict(result.headers())),
+            byte_count=repr(len(response_body) if response_body else 0),
+            result=f"[{base64_encode(response_body)}]",
+        )
     except Exception:
-        _logger.debug("Failed to write OTLP request to the audit log.", exc_info=True)
+        _logger.debug("Failed to write OTLP response to the audit log.", exc_info=True)
 
     return result
 

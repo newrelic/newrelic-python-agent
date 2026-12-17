@@ -42,6 +42,7 @@ import newrelic.api.wsgi_application
 import newrelic.console
 import newrelic.core.agent
 import newrelic.core.config
+from newrelic.common.audit_log import initialize_audit_logging
 from newrelic.common.log_file import initialize_logging
 from newrelic.common.object_names import expand_builtin_exception_name
 from newrelic.common.opentelemetry_tracers import (
@@ -573,7 +574,6 @@ def _process_configuration(section):
     _process_setting(section, "proxy_user", "get", None)
     _process_setting(section, "proxy_pass", "get", None)
     _process_setting(section, "ca_bundle_path", "get", None)
-    _process_setting(section, "audit_log_file", "get", None)
     _process_setting(section, "monitor_mode", "getboolean", None)
     _process_setting(section, "developer_mode", "getboolean", None)
     _process_setting(section, "high_security", "getboolean", None)
@@ -1137,6 +1137,7 @@ def _load_configuration(config_file=None, environment=None, ignore_errors=True, 
             log_level = _settings.log_level
 
         initialize_logging(log_file, log_level)
+        initialize_audit_logging(_settings.audit_log_file)
 
         # Validate provided feature flags and log a warning if get one
         # which isn't valid.
@@ -1200,25 +1201,22 @@ def _load_configuration(config_file=None, environment=None, ignore_errors=True, 
     # the remainder will get logged if log file is defined.
 
     _process_setting("newrelic", "log_file", "get", None)
+    _process_setting("newrelic", "log_level", "get", _map_log_level)
+    _process_setting("newrelic", "audit_log_file", "get", None)
 
     if environment:
         _process_setting(f"newrelic:{environment}", "log_file", "get", None)
-
-    if log_file is None:
-        log_file = _settings.log_file
-
-    _process_setting("newrelic", "log_level", "get", _map_log_level)
-
-    if environment:
         _process_setting(f"newrelic:{environment}", "log_level", "get", _map_log_level)
+        _process_setting(f"newrelic:{environment}", "audit_log_file", "get", None)
 
-    if log_level is None:
-        log_level = _settings.log_level
+    log_file = log_file if log_file is not None else _settings.log_file
+    log_level = log_level if log_level is not None else _settings.log_level
 
     # Force initialisation of the logging system now that we
     # have the log file and log level.
 
     initialize_logging(log_file, log_level)
+    initialize_audit_logging(_settings.audit_log_file)
 
     # Check the resolution of the system timers we will be using
     # and log a warning if it isn't precise enough.

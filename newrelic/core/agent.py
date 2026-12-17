@@ -30,6 +30,7 @@ from typing import ClassVar
 import newrelic
 import newrelic.core.application
 import newrelic.core.config
+from newrelic.common.audit_log import initialize_audit_logging
 from newrelic.common.log_file import initialize_logging
 from newrelic.core.agent_control_health import HealthStatus, agent_control_health_instance
 from newrelic.core.opentelemetry_supportability import opentelemetry_supportability_data_source
@@ -154,6 +155,7 @@ class Agent:
         # we trigger initialisation again here.
 
         initialize_logging(settings.log_file, settings.log_level)
+        initialize_audit_logging(settings.audit_log_file)
 
         _logger.info("New Relic Python Agent (%s)", newrelic.version)
 

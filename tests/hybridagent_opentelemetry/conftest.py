@@ -15,7 +15,7 @@
 import pytest
 from opentelemetry import metrics, propagate, trace
 from opentelemetry.sdk.metrics import MeterProvider
-from testing_support.fixtures import collector_agent_registration_fixture, collector_available_fixture
+from testing_support.fixtures import audit_log, collector_agent_registration_fixture, collector_available_fixture
 
 from newrelic.api.opentelemetry import opentelemetry_context_propagator
 

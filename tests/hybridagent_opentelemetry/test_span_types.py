@@ -12,8 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
+from decimal import Decimal
+
+import pytest
 from opentelemetry import trace
-from testing_support.fixtures import dt_enabled
+from testing_support.fixtures import dt_enabled, override_application_settings
 from testing_support.validators.validate_span_events import validate_span_events
 from testing_support.validators.validate_transaction_metrics import validate_transaction_metrics
 
@@ -63,6 +68,60 @@ def test_client_span_without_gen_ai_is_datastore_trace(tracer):
     @background_task()
     def _test():
         with tracer.start_as_current_span("query", kind=trace.SpanKind.CLIENT):
+            pass
+
+    _test()
+
+
+@dataclass
+class Part(Mapping):
+    """Like the opentelemetry-util-genai message types: a dataclass whose keys are its set fields."""
+
+    content: object
+    type: str = "text"
+    name: object = None
+
+    def _keys(self):
+        return [f.name for f in fields(self) if getattr(self, f.name) is not None]
+
+    def __getitem__(self, key):
+        if key not in self._keys():
+            raise KeyError(key)
+        return getattr(self, key)
+
+    def __iter__(self):
+        return iter(self._keys())
+
+    def __len__(self):
+        return len(self._keys())
+
+
+# Test name: (gen_ai.input.messages value, the string New Relic records)
+JSON_STRING_CASES = {
+    "mapping_dataclass": ([Part("hi")], '[{"content":"hi","type":"text"}]'),
+    "bytes": ([Part(b"\x89PNG", "blob")], '[{"content":"iVBORw==","type":"blob"}]'),
+    "dict": ({"role": "user"}, '{"role":"user"}'),
+    "tuple": (("hi",), '["hi"]'),
+    "unknown_type": ([Decimal("1.5")], '["1.5"]'),
+    "string": ("hi", "hi"),
+    "untruncated": ([Part("a" * 5000)], '[{"content":"' + "a" * 5000 + '","type":"text"}]'),
+}
+
+
+@pytest.mark.parametrize("value,expected", list(JSON_STRING_CASES.values()), ids=list(JSON_STRING_CASES))
+def test_gen_ai_attributes_as_json_strings(tracer, value, expected):
+    @override_application_settings({"opentelemetry._untruncated_attributes": frozenset({"gen_ai.input.messages"})})
+    @dt_enabled
+    @validate_span_events(
+        count=1,
+        exact_intrinsics={"name": "Function/chat gpt-4o"},
+        # Attributes outside gen_ai.* keep the agent's str() conversion.
+        exact_users={"gen_ai.input.messages": expected, "other.list": "['a']"},
+    )
+    @background_task()
+    def _test():
+        attributes = {**GEN_AI_ATTRIBUTES, "gen_ai.input.messages": value, "other.list": ["a"]}
+        with tracer.start_as_current_span("chat gpt-4o", kind=trace.SpanKind.CLIENT, attributes=attributes):
             pass
 
     _test()

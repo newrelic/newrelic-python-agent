@@ -4776,6 +4776,33 @@ def _process_opentelemetry_instrumentation_entry_points():
             opentelemetry_instrumentation.extend(ALL_LIBRARY_TRACERS_TO_NR_HOOKS[lib])
 
 
+def _process_opentelemetry_instrumentors():
+    if not _settings.opentelemetry.enabled or not _is_installed("opentelemetry-api"):
+        return
+
+    from newrelic.core.agent import opentelemetry_meter_provider, opentelemetry_tracer_provider
+
+    try:
+        tracer_provider = opentelemetry_tracer_provider(_settings)
+        meter_provider = opentelemetry_meter_provider(_settings)
+    except Exception as exc:
+        _logger.warning("Failed to create OpenTelemetry providers for instrumentors: %s", exc)
+        return
+
+    for entrypoint in opentelemetry_entrypoints:
+        try:
+            instrumentor_class = entrypoint.load()
+            instrumentor = instrumentor_class()
+            instrumentor.instrument(tracer_provider=tracer_provider, meter_provider=meter_provider)
+            _logger.debug(
+                "Successfully instrumented OpenTelemetry tracer and/or meter '%s' via entry point.", entrypoint.name
+            )
+        except Exception as exc:
+            _logger.warning(
+                "Failed to instrument OpenTelemetry tracer and/or meter '%s' via entry point: %s", entrypoint.name, exc
+            )
+
+
 def _setup_instrumentation():
     global _instrumentation_done
 
@@ -4809,6 +4836,8 @@ def _setup_instrumentation():
     _process_data_source_configuration()
 
     _process_function_profile_configuration()
+
+    _process_opentelemetry_instrumentors()
 
 
 def _setup_extensions():

@@ -17,6 +17,7 @@ import logging
 
 from newrelic.api.application import application_instance
 from newrelic.api.time_trace import TimeTrace, current_trace
+from newrelic.api.transaction import current_transaction
 from newrelic.common.async_wrapper import async_wrapper as get_async_wrapper
 from newrelic.common.object_wrapper import FunctionWrapper, wrap_object
 from newrelic.core.config import global_settings
@@ -59,6 +60,10 @@ def prepend_sql_metadata_comments(sql, application=None):
     """Prepend the entity GUID comment to a SQL statement, if enabled."""
     if not isinstance(sql, (str, bytes)):
         return sql
+
+    if application is None:
+        txn = current_transaction()
+        application = txn and txn.application
 
     if application is None:
         application = application_instance(activate=False)

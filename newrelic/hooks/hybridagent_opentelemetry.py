@@ -359,13 +359,13 @@ def wrap_MeterProvider(wrapped, instance, args, kwargs):
 
     # Logic to avoid adding duplicate NR metric readers to the MeterProvider
     if hasattr(instance, "_sdk_config") and "entity.guid" in instance._sdk_config.resource.attributes:
-        return
+        return wrapped(*args, **kwargs)
 
     from newrelic.api.opentelemetry import meter_provider_resource_and_reader_generator, views_generator
 
     nr_resource, nr_reader = meter_provider_resource_and_reader_generator(settings)
     if not nr_resource or not nr_reader:
-        return
+        return wrapped(*args, **kwargs)
 
     nr_views = views_generator()
 

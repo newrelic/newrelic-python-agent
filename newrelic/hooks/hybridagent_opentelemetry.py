@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import logging
+import sys
 from pprint import pformat
 
 from newrelic.api.application import application_instance
@@ -482,6 +483,22 @@ def _record_output_bytes(byte_count):
     _record_metrics_supportability_metric("Output/Bytes", byte_count, prefix="Supportability/Python/OTLP")
 
 
+def _is_called_from_otel_instrumentation():
+    """Whether `get_meter()` was called by an OpenTelemetry instrumentation library
+    (the zero-code case) rather than by user code."""
+    try:
+        frame = sys._getframe(1)
+        while frame is not None:
+            module = frame.f_globals.get("__name__", "")
+            # Skip over the wrapper machinery and the OpenTelemetry API itself.
+            if not module.startswith(("newrelic.", "wrapt", "opentelemetry.metrics")):
+                return module.startswith("opentelemetry.instrumentation")
+            frame = frame.f_back
+    except Exception:
+        _logger.debug("Unable to determine the get_meter() caller.", exc_info=True)
+    return True  # When unsure, do not warn.
+
+
 def wrap_get_meter_api(wrapped, instance, args, kwargs):
     bound_args = None
 
@@ -505,6 +522,15 @@ def wrap_get_meter_api(wrapped, instance, args, kwargs):
                 # is expected to be set up by the OpenTelemetry Agent
                 # for library instrumentations/zero code implementations.
                 from opentelemetry.metrics import set_meter_provider
+
+                if not _is_called_from_otel_instrumentation():
+                    _logger.warning(
+                        "`get_meter()` was called before a MeterProvider was set, so the New Relic agent "
+                        "is creating and setting the global MeterProvider. If you intended to use your own "
+                        "MeterProvider, call `set_meter_provider()` with it, or set it earlier in your code, "
+                        "before any call to `get_meter()`. OpenTelemetry only allows the global "
+                        "MeterProvider to be set once."
+                    )
 
                 try:
                     from opentelemetry.sdk.metrics import MeterProvider

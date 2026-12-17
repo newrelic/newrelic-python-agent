@@ -574,7 +574,6 @@ def _process_configuration(section):
     _process_setting(section, "proxy_user", "get", None)
     _process_setting(section, "proxy_pass", "get", None)
     _process_setting(section, "ca_bundle_path", "get", None)
-    _process_setting(section, "audit_log_file", "get", None)
     _process_setting(section, "monitor_mode", "getboolean", None)
     _process_setting(section, "developer_mode", "getboolean", None)
     _process_setting(section, "high_security", "getboolean", None)

@@ -38,7 +38,8 @@ def exercise_db(request):
             run_statement(
                 cursor,
                 request.param,
-                param_sql="SELECT %s",
+                # py-postgresql prepares on the server, which can't infer the type of a bare parameter.
+                param_sql="SELECT %s::integer",
                 param=(1,),
                 insert_sql=f"INSERT INTO {TEMP_TABLE} VALUES (%s)",
                 rows=[(1,), (2,)],

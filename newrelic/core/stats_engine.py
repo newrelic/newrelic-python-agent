@@ -211,6 +211,8 @@ class CustomMetrics:
                 new_stats = CountStats(call_count=value["count"])
             else:
                 new_stats = TimeStats(*c2t(**value))
+        elif isinstance(value, TimeStats):
+            new_stats = value
         else:
             new_stats = TimeStats(1, value, value, value, value, value**2)
 
@@ -269,6 +271,8 @@ class DimensionalMetrics:
                 new_stats = CountStats(call_count=value["count"])
             else:
                 new_stats = TimeStats(*c2t(**value))
+        elif isinstance(value, TimeStats):
+            new_stats = value
         else:
             new_stats = TimeStats(1, value, value, value, value, value**2)
 
@@ -959,6 +963,8 @@ class StatsEngine:
                 new_stats = CountStats(call_count=value["count"])
             else:
                 new_stats = TimeStats(*c2t(**value))
+        elif isinstance(value, TimeStats):
+            new_stats = value
         else:
             new_stats = TimeStats(1, value, value, value, value, value**2)
 

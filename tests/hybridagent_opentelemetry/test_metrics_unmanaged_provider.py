@@ -23,6 +23,7 @@ and exporter to the existing MeterProvider.
 from contextlib import contextmanager
 
 from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.resources import Resource
 from testing_support.validators.validate_otel_dimensional_metrics import (
     assert_counters_exported,
     capture_otlp_metric_exports,
@@ -57,13 +58,11 @@ def _unmanaged_meter_provider(**kwargs):
 
 def _assert_unmanaged(provider):
     assert list(provider._metric_readers) == []
-    assert "entity.guid" not in provider._sdk_config.resource.attributes
 
 
 def _assert_subscribed(provider):
     readers = list(provider._metric_readers)
     assert len(readers) == 1
-    assert "entity.guid" in provider._sdk_config.resource.attributes
     return readers[0]
 
 
@@ -112,3 +111,57 @@ def test_get_meter_provider_retrofits_unmanaged_provider():
             assert_counters_exported(provider, metric_events, [("get_meter_provider_counter", 9, {})])
     finally:
         application._agent._meter_provider = previous_meter_provider
+
+
+def test_subscribe_meter_provider_twice_attaches_one_reader():
+    from newrelic.hooks.hybridagent_opentelemetry import _subscribe_meter_provider
+
+    provider = _unmanaged_meter_provider()
+    settings = application_instance().settings
+
+    _subscribe_meter_provider(settings, provider)
+    assert provider._nr_reader_attached is True
+
+    # The tag, not `entity.guid` in the resource, must prevent a duplicate reader.
+    _subscribe_meter_provider(settings, provider)
+
+    assert len(list(provider._metric_readers)) == 1
+
+
+def test_wrapped_meter_provider_is_not_resubscribed():
+    from newrelic.hooks.hybridagent_opentelemetry import _subscribe_meter_provider
+
+    provider = MeterProvider()  # goes through wrap_MeterProvider
+    assert provider._nr_reader_attached is True
+    readers_before = list(provider._metric_readers)
+
+    _subscribe_meter_provider(application_instance().settings, provider)
+
+    assert list(provider._metric_readers) == readers_before
+
+
+def test_user_resource_is_not_modified_and_nr_resource_is_exported():
+    from newrelic.hooks.hybridagent_opentelemetry import _subscribe_meter_provider
+
+    user_resource = Resource.create({"service.name": "user-service", "user.attr": "user-value"})
+    provider = _unmanaged_meter_provider(resource=user_resource)
+    expected_user_attributes = dict(provider._sdk_config.resource.attributes)
+
+    with capture_otlp_metric_exports() as metric_events:
+        _subscribe_meter_provider(application_instance().settings, provider)
+
+        counter = provider.get_meter("resource_isolation_meter").create_counter("resource_isolation_counter")
+        counter.add(1)
+        assert_counters_exported(provider, metric_events, [("resource_isolation_counter", 1, {})])
+
+    # The user's provider keeps its own resource...
+    assert dict(provider._sdk_config.resource.attributes) == expected_user_attributes
+
+    # ...while New Relic's export carries the NR resource,
+    # in addition to the user's attributes.
+    exported = {
+        key_value.key: key_value.value.string_value
+        for key_value in metric_events[-1].resource_metrics[-1].resource.attributes
+    }
+    assert exported["service.name"] == application_instance().settings.app_name
+    assert exported["user.attr"] == "user-value"

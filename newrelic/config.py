@@ -42,6 +42,7 @@ import newrelic.api.wsgi_application
 import newrelic.console
 import newrelic.core.agent
 import newrelic.core.config
+from newrelic.common.audit_log import initialize_audit_logging
 from newrelic.common.log_file import initialize_logging
 from newrelic.common.object_names import expand_builtin_exception_name
 from newrelic.common.opentelemetry_tracers import (
@@ -49,7 +50,7 @@ from newrelic.common.opentelemetry_tracers import (
     OPENTELEMETRY_ONLY_TRACERS_TO_NR_HOOKS,
     TEMPORARILY_DISABLED_OPENTELEMETRY_FRAMEWORKS,
 )
-from newrelic.common.package_version_utils import get_package_version
+from newrelic.common.package_version_utils import _is_installed
 from newrelic.core import trace_cache
 from newrelic.core.agent_control_health import (
     HealthStatus,
@@ -113,6 +114,13 @@ _ignore_errors = True
 # are read from the configuration file will be applied to this.
 
 _settings = newrelic.api.settings.settings()
+
+# These are the OpenTelemetry instrumentation and entrypoints
+# that can be configured.  These lists will determine what OTel
+# instrumentation and entrypoints are active within the agent.
+
+opentelemetry_instrumentation = []
+opentelemetry_entrypoints = []
 
 # Use the raw config parser as we want to avoid interpolation
 # within values. This avoids problems when writing lambdas
@@ -566,7 +574,6 @@ def _process_configuration(section):
     _process_setting(section, "proxy_user", "get", None)
     _process_setting(section, "proxy_pass", "get", None)
     _process_setting(section, "ca_bundle_path", "get", None)
-    _process_setting(section, "audit_log_file", "get", None)
     _process_setting(section, "monitor_mode", "getboolean", None)
     _process_setting(section, "developer_mode", "getboolean", None)
     _process_setting(section, "high_security", "getboolean", None)
@@ -788,6 +795,11 @@ def _process_configuration(section):
     _process_setting(section, "opentelemetry.traces.enabled", "getboolean", None)
     _process_setting(section, "opentelemetry.traces.exclude", "get", _map_split_string_by_comma)
     _process_setting(section, "opentelemetry.traces.include", "get", _map_split_string_by_comma)
+    _process_setting(section, "opentelemetry.metrics.enabled", "getboolean", None)
+    _process_setting(section, "opentelemetry.metrics.exclude", "get", _map_split_string_by_comma)
+    _process_setting(section, "opentelemetry.metrics.include", "get", _map_split_string_by_comma)
+    _process_setting(section, "opentelemetry.metrics.export_interval", "getint", None)
+    _process_setting(section, "opentelemetry.metrics.export_timeout", "getint", None)
 
 
 # Loading of configuration from specified file and for specified
@@ -1125,6 +1137,7 @@ def _load_configuration(config_file=None, environment=None, ignore_errors=True, 
             log_level = _settings.log_level
 
         initialize_logging(log_file, log_level)
+        initialize_audit_logging(_settings.audit_log_file)
 
         # Validate provided feature flags and log a warning if get one
         # which isn't valid.
@@ -1188,25 +1201,22 @@ def _load_configuration(config_file=None, environment=None, ignore_errors=True, 
     # the remainder will get logged if log file is defined.
 
     _process_setting("newrelic", "log_file", "get", None)
+    _process_setting("newrelic", "log_level", "get", _map_log_level)
+    _process_setting("newrelic", "audit_log_file", "get", None)
 
     if environment:
         _process_setting(f"newrelic:{environment}", "log_file", "get", None)
-
-    if log_file is None:
-        log_file = _settings.log_file
-
-    _process_setting("newrelic", "log_level", "get", _map_log_level)
-
-    if environment:
         _process_setting(f"newrelic:{environment}", "log_level", "get", _map_log_level)
+        _process_setting(f"newrelic:{environment}", "audit_log_file", "get", None)
 
-    if log_level is None:
-        log_level = _settings.log_level
+    log_file = log_file if log_file is not None else _settings.log_file
+    log_level = log_level if log_level is not None else _settings.log_level
 
     # Force initialisation of the logging system now that we
     # have the log file and log level.
 
     initialize_logging(log_file, log_level)
+    initialize_audit_logging(_settings.audit_log_file)
 
     # Check the resolution of the system timers we will be using
     # and log a warning if it isn't precise enough.
@@ -2196,10 +2206,6 @@ def _process_function_profile_configuration():
             newrelic.api.import_hook.register_import_hook(module, hook)
         except Exception:
             _raise_configuration_error(section)
-
-
-opentelemetry_instrumentation = []
-opentelemetry_entrypoints = []
 
 
 def _process_module_definition(target, module, function="instrument"):
@@ -4953,6 +4959,32 @@ def _process_module_builtin_defaults():
     )
 
     _process_module_definition(
+        "opentelemetry.metrics", "newrelic.hooks.hybridagent_opentelemetry", "instrument_meter_api"
+    )
+
+    _process_module_definition(
+        "opentelemetry.sdk.metrics", "newrelic.hooks.hybridagent_opentelemetry", "instrument_MeterProvider"
+    )
+
+    _process_module_definition(
+        "opentelemetry.exporter.otlp.common.http",
+        "newrelic.hooks.hybridagent_opentelemetry",
+        "instrument_OTLPHTTPClient",
+    )
+
+    _process_module_definition(
+        "opentelemetry.exporter.http.transport._requests",
+        "newrelic.hooks.hybridagent_opentelemetry",
+        "instrument_RequestsHTTPTransport",
+    )
+
+    _process_module_definition(
+        "opentelemetry.exporter.http.transport._urllib3",
+        "newrelic.hooks.hybridagent_opentelemetry",
+        "instrument_Urllib3HTTPTransport",
+    )
+
+    _process_module_definition(
         "opentelemetry.util.http", "newrelic.hooks.hybridagent_opentelemetry", "instrument_util_http"
     )
 
@@ -5029,14 +5061,6 @@ def _reset_instrumentation_done():
     _instrumentation_done = False
 
 
-def _is_installed(req):
-    version = get_package_version(req)
-
-    if version:
-        return True
-    return False
-
-
 def _tracer_include_and_exclude_filter():
     """Uses the values in `opentelemetry.traces.include` and
     `opentelemetry.traces.exclude` settings, along with the
@@ -5087,21 +5111,6 @@ def _process_opentelemetry_instrumentation_entry_points():
             opentelemetry_instrumentation.extend(ALL_LIBRARY_TRACERS_TO_NR_HOOKS[lib])
 
 
-def _process_opentelemetry_instrumentors():
-    if not _settings.opentelemetry.enabled or not _is_installed("opentelemetry-api"):
-        return
-
-    tracer_provider = newrelic.core.agent.opentelemetry_tracer_provider()
-    for entrypoint in opentelemetry_entrypoints:
-        try:
-            instrumentor_class = entrypoint.load()
-            instrumentor = instrumentor_class()
-            instrumentor.instrument(tracer_provider=tracer_provider)
-            _logger.debug("Successfully instrumented OpenTelemetry tracer '%s' via entry point.", entrypoint.name)
-        except Exception as exc:
-            _logger.warning("Failed to instrument OpenTelemetry tracer '%s' via entry point: %s", entrypoint.name, exc)
-
-
 def _setup_instrumentation():
     global _instrumentation_done
 
@@ -5113,7 +5122,6 @@ def _setup_instrumentation():
     _process_module_configuration()
     _process_module_entry_points()
     # Collection of NR disabled hooks must happen before _process_module_builtin_defaults()
-    # but the loading of the entrypoints must not happen until after the NR hooks are registered.
     _process_opentelemetry_instrumentation_entry_points()
 
     _process_trace_cache_import_hooks()
@@ -5136,8 +5144,6 @@ def _setup_instrumentation():
     _process_data_source_configuration()
 
     _process_function_profile_configuration()
-
-    _process_opentelemetry_instrumentors()
 
 
 def _setup_extensions():

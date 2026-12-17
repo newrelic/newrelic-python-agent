@@ -73,7 +73,7 @@ def find_vectorstore_classes(extra_packages=()):
     package_names = set(extra_packages)
     for dist in importlib.metadata.distributions():
         name = (dist.metadata["Name"] or "").lower().replace("-", "_")
-        if name.startswith("langchain") and name != "langchain_core":
+        if ("langchain" in name) and (name != "langchain_core"):
             package_names.add(name)
 
     for package_name in sorted(package_names):
@@ -134,7 +134,7 @@ def add_to_hooks(class_name, directory, instrumented_class=None):
             instrumented_class = str(instrumented_class).replace("'", '"')
             text = text.replace(
                 f'"{directory}": {original_list}',
-                f'"{directory}": {instrumented_class}',  # TODO: NOT WORKING
+                f'"{directory}": {instrumented_class}',
             )
 
         # The directory exists, but it only has one class.  We need to convert this to a list.
@@ -172,7 +172,11 @@ def main():
         ):
             continue
 
-        if class_name in already_instrumented_names:
+        # Because the langchain_community repo has been sunset, some of these
+        # instruments are being maintained in langchain_core, and some elsewhere.
+        # Beucase of this, it is no longer enough to check the instrumented name;
+        # we must also check the directory it belongs to.
+        if (class_name in already_instrumented_names) and (directory in VECTORSTORE_CLASSES):
             continue
 
         # Add in newrelic/config.py if there is not an instrumented directory

@@ -1202,25 +1202,22 @@ def _load_configuration(config_file=None, environment=None, ignore_errors=True, 
     # the remainder will get logged if log file is defined.
 
     _process_setting("newrelic", "log_file", "get", None)
+    _process_setting("newrelic", "log_level", "get", _map_log_level)
+    _process_setting("newrelic", "audit_log_file", "get", None)
 
     if environment:
         _process_setting(f"newrelic:{environment}", "log_file", "get", None)
-
-    if log_file is None:
-        log_file = _settings.log_file
-
-    _process_setting("newrelic", "log_level", "get", _map_log_level)
-
-    if environment:
         _process_setting(f"newrelic:{environment}", "log_level", "get", _map_log_level)
+        _process_setting(f"newrelic:{environment}", "audit_log_file", "get", None)
 
-    if log_level is None:
-        log_level = _settings.log_level
+    log_file = log_file if log_file is not None else _settings.log_file
+    log_level = log_level if log_level is not None else _settings.log_level
 
     # Force initialisation of the logging system now that we
     # have the log file and log level.
 
     initialize_logging(log_file, log_level)
+    initialize_audit_logging(_settings.audit_log_file)
 
     # Check the resolution of the system timers we will be using
     # and log a warning if it isn't precise enough.
@@ -1238,11 +1235,6 @@ def _load_configuration(config_file=None, environment=None, ignore_errors=True, 
     if environment:
         _settings.environment = environment
         _process_configuration(f"newrelic:{environment}")
-
-    # The audit log file is only known once the configuration file has been
-    # processed, so it is initialized after the agent log.
-
-    initialize_audit_logging(_settings.audit_log_file)
 
     # Log details of the configuration options which were
     # read and the values they have as would be applied

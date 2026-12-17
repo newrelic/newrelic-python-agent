@@ -107,3 +107,52 @@ def test_meter_exporter_interval_and_timeout(
 
     assert metric_reader._export_interval_millis == expected_interval
     assert metric_reader._export_timeout_millis == expected_timeout
+
+
+def test_exporter_endpoint_and_resource_follow_connected_settings(monkeypatch):
+    """
+    The exporter may be created before connect.
+    Connected otlp_resource_attributes must apply at export time.
+    """
+    from types import SimpleNamespace
+
+    from opentelemetry.sdk.metrics.export import MetricsData, ResourceMetrics
+    from opentelemetry.sdk.resources import Resource
+
+    import newrelic.api.opentelemetry as nr_otel
+
+    _, nr_reader = meter_provider_resource_and_reader_generator(settings)
+    exporter = nr_reader._exporter
+
+    exported = []
+    monkeypatch.setattr(type(exporter).__mro__[1], "export", lambda self, data, *a, **kw: exported.append(data) or "ok")
+
+    data = MetricsData(
+        resource_metrics=[
+            ResourceMetrics(resource=Resource({"user.attr": "otel_user"}), scope_metrics=[], schema_url="")
+        ]
+    )
+
+    unconnected = SimpleNamespace(
+        settings=SimpleNamespace(host=settings.host, port=settings.port, otlp_resource_attributes={})
+    )
+    monkeypatch.setattr(nr_otel, "application_instance", lambda *a, **kw: unconnected)
+
+    exporter.export(data)
+    assert "entity.guid" not in exported[-1].resource_metrics[0].resource.attributes
+
+    connected = SimpleNamespace(
+        settings=SimpleNamespace(
+            host="connect-host.example.com", port=8443, otlp_resource_attributes={"entity.guid": "GUID"}
+        )
+    )
+    monkeypatch.setattr(nr_otel, "application_instance", lambda *a, **kw: connected)
+
+    exporter.export(data)
+    attributes = exported[-1].resource_metrics[0].resource.attributes
+    assert attributes["entity.guid"] == "GUID"
+    assert attributes["user.attr"] == "otel_user"
+    assert attributes["service.instance.id"]
+
+    # The endpoint is also taken from the connect cycle's host and port, not the creation-time settings.
+    assert exporter._client._endpoint == "https://connect-host.example.com:8443/v1/metrics"

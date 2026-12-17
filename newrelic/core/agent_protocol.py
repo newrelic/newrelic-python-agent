@@ -15,7 +15,6 @@
 import logging
 import os
 import sys
-from pathlib import Path
 from types import MappingProxyType
 
 from newrelic import version
@@ -161,11 +160,6 @@ class AgentProtocol:
     )
 
     def __init__(self, settings, host=None, client_cls=ApplicationModeClient):
-        if settings.audit_log_file:
-            audit_log_fp = Path(settings.audit_log_file).open("a")
-        else:
-            audit_log_fp = None
-
         self.client = client_cls(
             host=host or settings.host,
             port=settings.port or 443,
@@ -181,7 +175,6 @@ class AgentProtocol:
             compression_level=settings.agent_limits.data_compression_level,
             compression_method=settings.compressed_content_encoding,
             max_payload_size_in_bytes=settings.max_payload_size_in_bytes,
-            audit_log_fp=audit_log_fp,
         )
 
         self._params = {"protocol_version": self.VERSION, "license_key": settings.license_key, "marshal_format": "json"}
@@ -306,6 +299,7 @@ class AgentProtocol:
         connect_settings["ai_monitoring.enabled"] = settings["ai_monitoring.enabled"]
         connect_settings["opentelemetry.enabled"] = settings["opentelemetry.enabled"]
         connect_settings["opentelemetry.traces.enabled"] = settings["opentelemetry.traces.enabled"]
+        connect_settings["opentelemetry.metrics.enabled"] = settings["opentelemetry.metrics.enabled"]
         connect_settings["distributed_tracing.sampler.adaptive_sampling_target"] = settings[
             "distributed_tracing.sampler.adaptive_sampling_target"
         ]
@@ -553,11 +547,6 @@ class ServerlessModeProtocol(AgentProtocol):
 
 class OtlpProtocol(AgentProtocol):
     def __init__(self, settings, host=None, client_cls=ApplicationModeClient):
-        if settings.audit_log_file:
-            audit_log_fp = Path(settings.audit_log_file).open("a")
-        else:
-            audit_log_fp = None
-
         self.client = client_cls(
             host=host or settings.otlp_host,
             port=settings.otlp_port or 4318,
@@ -573,7 +562,6 @@ class OtlpProtocol(AgentProtocol):
             compression_level=settings.agent_limits.data_compression_level,
             compression_method=settings.compressed_content_encoding,
             max_payload_size_in_bytes=1000000,
-            audit_log_fp=audit_log_fp,
             default_content_encoding_header=None,
         )
 

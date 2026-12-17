@@ -23,6 +23,7 @@ import traceback
 from functools import partial
 
 from newrelic.common.object_names import callable_name
+from newrelic.common.package_version_utils import _is_installed
 from newrelic.core.agent_control_health import (
     HealthStatus,
     agent_control_health_instance,
@@ -91,6 +92,7 @@ class Application:
         self._agent_shutdown = False
 
         self._connected_event = threading.Event()
+        self._opentelemetry_instrumented = False
 
         self._detect_deadlock = False
         self._deadlock_event = threading.Event()
@@ -171,6 +173,40 @@ class Application:
                 self._flattened_span_samples(span, flattened_list)
 
         return flattened_list
+
+    def _process_opentelemetry_instrumentors(self, application_settings):
+        # Only instrument once, even if the application reconnects.
+        if self._opentelemetry_instrumented:
+            return
+
+        if not application_settings.opentelemetry.enabled or not _is_installed("opentelemetry-api"):
+            return
+
+        self._opentelemetry_instrumented = True
+
+        try:
+            from newrelic.config import opentelemetry_entrypoints
+            from newrelic.core.agent import opentelemetry_meter_provider, opentelemetry_tracer_provider
+
+            tracer_provider = opentelemetry_tracer_provider(application_settings)
+            meter_provider = opentelemetry_meter_provider(application_settings)
+            for entrypoint in opentelemetry_entrypoints:
+                try:
+                    instrumentor_class = entrypoint.load()
+                    instrumentor = instrumentor_class()
+                    instrumentor.instrument(tracer_provider=tracer_provider, meter_provider=meter_provider)
+                    _logger.debug(
+                        "Successfully instrumented OpenTelemetry tracer and/or meter '%s' via entry point.",
+                        entrypoint.name,
+                    )
+                except Exception as exc:
+                    _logger.warning(
+                        "Failed to instrument OpenTelemetry tracer and/or meter '%s' via entry point: %s",
+                        entrypoint.name,
+                        exc,
+                    )
+        except Exception as exc:
+            _logger.warning("Failed to instrument OpenTelemetry: %s", exc)
 
     def dump(self, file):
         """Dumps details about the application to the file object."""
@@ -618,9 +654,18 @@ class Application:
             if os.environ.get("FUNCTIONS_WORKER_RUNTIME", None):
                 internal_metric("Supportability/Python/AzureFunctionMode/enabled", 1)
 
-            # OpenTelemetry Bridge toggle metric
-            opentelemetry_bridge = "enabled" if configuration.opentelemetry.enabled else "disabled"
-            internal_metric(f"Supportability/Tracing/Python/OpenTelemetryBridge/{opentelemetry_bridge}", 1)
+            # OpenTelemetry Bridge toggle metrics
+            opentelemetry_bridge = bool(configuration.opentelemetry.enabled)
+
+            opentelemetry_tracing = (
+                "enabled" if (opentelemetry_bridge and configuration.opentelemetry.traces.enabled) else "disabled"
+            )
+            internal_metric(f"Supportability/Tracing/Python/OpenTelemetryBridge/{opentelemetry_tracing}", 1)
+
+            opentelemetry_metrics = (
+                "enabled" if (opentelemetry_bridge and configuration.opentelemetry.metrics.enabled) else "disabled"
+            )
+            internal_metric(f"Supportability/Metrics/Python/OpenTelemetryBridge/{opentelemetry_metrics}", 1)
 
         self._stats_engine.merge_custom_metrics(internal_metrics.metrics())
 
@@ -637,6 +682,11 @@ class Application:
 
         if activate_agent:
             activate_agent()
+
+        # Instrument any OpenTelemetry instrumentors once the session (and
+        # its entity.guid) exists, but before waiters are released so that
+        # libraries are instrumented before application code uses them.
+        self._process_opentelemetry_instrumentors(self.configuration)
 
         # Flag that the session activation has completed to
         # anyone who has been waiting through calling the

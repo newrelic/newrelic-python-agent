@@ -46,6 +46,14 @@ def get_package_version(name):
     return version
 
 
+def _is_installed(req):
+    version = get_package_version(req)
+
+    if version:
+        return True
+    return False
+
+
 def get_package_version_tuple(name):
     """Gets the version tuple of the library.
     :param name: The name of library.

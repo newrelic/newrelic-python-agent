@@ -34,6 +34,7 @@ _default_settings = {
     "debug.log_data_collector_payloads": True,
     "debug.record_transaction_failure": True,
     "opentelemetry.enabled": True,
+    "opentelemetry.metrics.enabled": False,
     # Since New Relic does not support this framework natively, this
     # will be auto-instrumented when the Hybrid Agent is enabled.
 }

@@ -553,6 +553,10 @@ class OpentelemetryTracesSettings(Settings):
     pass
 
 
+class OpentelemetryMetricsSettings(Settings):
+    pass
+
+
 _settings = TopLevelSettings()
 _settings.agent_limits = AgentLimitsSettings()
 _settings.application_logging = ApplicationLoggingSettings()
@@ -627,6 +631,7 @@ _settings.instrumentation.middleware.django = InstrumentationDjangoMiddlewareSet
 _settings.message_tracer = MessageTracerSettings()
 _settings.opentelemetry = OpentelemetrySettings()
 _settings.opentelemetry.traces = OpentelemetryTracesSettings()
+_settings.opentelemetry.metrics = OpentelemetryMetricsSettings()
 _settings.process_host = ProcessHostSettings()
 _settings.rum = RumSettings()
 _settings.serverless_mode = ServerlessModeSettings()
@@ -859,6 +864,7 @@ _settings.otlp_port = int(os.environ.get("NEW_RELIC_OTLP_PORT", "0"))
 _settings.agent_run_id = None
 _settings.entity_guid = None
 _settings.request_headers_map = {}
+_settings.otlp_resource_attributes = {}
 
 _settings.proxy_scheme = os.environ.get("NEW_RELIC_PROXY_SCHEME", None)
 _settings.proxy_host = os.environ.get("NEW_RELIC_PROXY_HOST", None)
@@ -1297,6 +1303,19 @@ _settings.opentelemetry.traces.exclude = _environ_as_comma_separated_set(
 )
 _settings.opentelemetry.traces.include = _environ_as_comma_separated_set(
     "NEW_RELIC_OPENTELEMETRY_TRACES_INCLUDE", default=""
+)
+_settings.opentelemetry.metrics.enabled = _environ_as_bool("NEW_RELIC_OPENTELEMETRY_METRICS_ENABLED", default=True)
+_settings.opentelemetry.metrics.exclude = _environ_as_comma_separated_set(
+    "NEW_RELIC_OPENTELEMETRY_METRICS_EXCLUDE", default=""
+)
+_settings.opentelemetry.metrics.include = _environ_as_comma_separated_set(
+    "NEW_RELIC_OPENTELEMETRY_METRICS_INCLUDE", default=""
+)
+_settings.opentelemetry.metrics.export_interval = _environ_as_int(
+    "NEW_RELIC_OPENTELEMETRY_METRICS_EXPORT_INTERVAL", default=60000
+)
+_settings.opentelemetry.metrics.export_timeout = _environ_as_int(
+    "NEW_RELIC_OPENTELEMETRY_METRICS_EXPORT_TIMEOUT", default=10000
 )
 _settings.opentelemetry._untruncated_attributes = frozenset()
 

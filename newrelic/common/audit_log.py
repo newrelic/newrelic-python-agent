@@ -15,8 +15,9 @@
 """Audit log of agent requests to New Relic and their responses.
 
 Each entry is one log record, so one write: the handler lock prevents
-interleaving across threads, and append mode across processes. The logger is
-under ``newrelic``, which agent log forwarding instrumentation skips.
+interleaving across threads, and an atomic append across processes (``O_APPEND``
+on POSIX, an append-only handle on Windows). The logger is under ``newrelic``,
+which agent log forwarding instrumentation skips.
 """
 
 import itertools
@@ -24,6 +25,8 @@ import logging
 import os
 import threading
 import time
+
+from newrelic.common.log_file import _NewRelicLogFileHandler
 
 _logger = logging.getLogger(__name__)
 
@@ -46,7 +49,7 @@ _SEPARATOR = 78 * "="
 
 
 def _initialize_file_logging(audit_log_file):
-    handler = logging.FileHandler(audit_log_file)
+    handler = _NewRelicLogFileHandler(audit_log_file)
     handler.setFormatter(logging.Formatter("%(message)s"))
 
     _audit_logger.addHandler(handler)

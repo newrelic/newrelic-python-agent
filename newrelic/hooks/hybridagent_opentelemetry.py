@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import logging
+import sys
 from pprint import pformat
 
 from newrelic.api.application import application_instance
@@ -292,6 +293,10 @@ def instrument_util_http(module):
 ###########################################
 
 
+def _has_nr_reader(meter_provider):
+    return getattr(meter_provider, "_nr_reader_attached", False) is True
+
+
 def _subscribe_meter_provider(settings, meter_provider):
     """
     Accounts for a scenario where the meter_provider may have been
@@ -302,9 +307,8 @@ def _subscribe_meter_provider(settings, meter_provider):
         # a proxy MeterProvider will be passed in, so we need to exit early.
         return
 
-    # Exit early if the meter provider already has an `entity.guid` set,
-    # since this means it is already configured with a New Relic resource.
-    if hasattr(meter_provider, "_sdk_config") and "entity.guid" in meter_provider._sdk_config.resource.attributes:
+    # Exit early if a New Relic reader was already attached to this provider.
+    if _has_nr_reader(meter_provider):
         return
 
     # Check to see if there are any values in the include/exclude
@@ -324,12 +328,12 @@ def _subscribe_meter_provider(settings, meter_provider):
 
     from newrelic.api.opentelemetry import meter_provider_resource_and_reader_generator
 
+    # The NR resource is applied by the NR exporter at export time,
+    # so the user's MeterProvider resource is left untouched.
     nr_resource, nr_reader = meter_provider_resource_and_reader_generator(settings)
 
     if not nr_resource or not nr_reader:
         return
-
-    meter_provider._update_resource(nr_resource)
 
     # add_metric_reader() only wires nr_reader into live measurement routing;
     # it does not add it to _metric_readers, which is the list that
@@ -339,56 +343,63 @@ def _subscribe_meter_provider(settings, meter_provider):
     # be silently dropped if the process exits before that interval elapses.
     meter_provider.add_metric_reader(nr_reader)
     meter_provider._metric_readers = [*list(meter_provider._metric_readers), nr_reader]
+    meter_provider._nr_reader_attached = True
 
     if not application._agent._meter_provider:
         application._agent._meter_provider = meter_provider
 
 
 def wrap_MeterProvider(wrapped, instance, args, kwargs):
-    # We should initialize the agent here as well, if there is
-    # not an instance already.
-    application = application_instance()
-    if not application.active:
-        # Force application registration if not already active
-        application.activate()
+    # Only the New Relic specific logic is guarded.  The original call must happen
+    # exactly once and outside of any try/except so user errors propagate unchanged.
+    application = None
+    bound_args = None
 
-    settings = application.settings or global_settings()
+    try:
+        # We should initialize the agent here as well, if there is
+        # not an instance already.
+        application = application_instance()
+        if not application.active:
+            # Force application registration if not already active
+            application.activate()
 
-    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+        settings = application.settings or global_settings()
+
+        # Logic to avoid adding duplicate NR metric readers to the MeterProvider
+        if (
+            not settings or (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled)
+        ) and not _has_nr_reader(instance):
+            from newrelic.api.opentelemetry import meter_provider_resource_and_reader_generator, views_generator
+
+            nr_resource, nr_reader = meter_provider_resource_and_reader_generator(settings)
+            if nr_resource and nr_reader:
+                nr_views = views_generator()
+
+                # Before we run __init__ we need to add the following:
+                # 1) New Relic specific metric reader to arg
+                # 2) Included and excluded metrics as defined by the settings
+                bound_args = bind_args(wrapped, args, kwargs)
+                metric_readers = bound_args.get("metric_readers", None)
+                bound_args["metric_readers"] = [nr_reader] if not metric_readers else [nr_reader, *metric_readers]
+
+                views = bound_args.get("views", None)
+                bound_args["views"] = nr_views if not views else [*nr_views, *views]
+    except Exception:
+        _logger.debug("Failed to add New Relic reader to MeterProvider.", exc_info=True)
+        bound_args = None
+
+    if bound_args is None:
         return wrapped(*args, **kwargs)
-
-    # Logic to avoid adding duplicate NR metric readers to the MeterProvider
-    if hasattr(instance, "_sdk_config") and "entity.guid" in instance._sdk_config.resource.attributes:
-        return
-
-    from newrelic.api.opentelemetry import meter_provider_resource_and_reader_generator, views_generator
-
-    nr_resource, nr_reader = meter_provider_resource_and_reader_generator(settings)
-    if not nr_resource or not nr_reader:
-        return
-
-    nr_views = views_generator()
-
-    # Before we run __init__ we need to add the following:
-    # 1) New Relic specific metric reader to arg
-    # 2) Included and excluded metrics as defined by the settings
-    bound_args = bind_args(wrapped, args, kwargs)
-    metric_readers = bound_args.get("metric_readers", None)
-
-    metric_readers = [nr_reader] if not metric_readers else [nr_reader, *metric_readers]
-    bound_args["metric_readers"] = metric_readers
-
-    views = bound_args.get("views", None)
-    views = nr_views if not views else [*nr_views, *views]
-    bound_args["views"] = views
 
     result = wrapped(**bound_args)
 
-    # resource attributes can be done after the MeterProvider is initialized
-    instance._update_resource(nr_resource)
+    try:
+        instance._nr_reader_attached = True
 
-    if application._agent._meter_provider is None:
-        application._agent._meter_provider = instance
+        if application._agent._meter_provider is None:
+            application._agent._meter_provider = instance
+    except Exception:
+        _logger.debug("Failed to register MeterProvider with New Relic.", exc_info=True)
 
     return result
 
@@ -415,49 +426,55 @@ def wrap_Meter_create_instrument(wrapped, instance, args, kwargs):
 
 
 def wrap_set_meter_provider(wrapped, instance, args, kwargs):
-    # This needs to act as a singleton, like the agent instance.
-    # We should initialize the agent here as well, if there is
-    # not an instance already.
+    try:
+        # This needs to act as a singleton, like the agent instance.
+        # We should initialize the agent here as well, if there is
+        # not an instance already.
+        application = application_instance()
+        if not application.active:
+            # Force application registration if not already active
+            application.activate()
 
-    application = application_instance()
-    if not application.active:
-        # Force application registration if not already active
-        application.activate()
+        settings = application.settings or global_settings()
 
-    settings = application.settings or global_settings()
+        if not settings or (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+            bound_args = bind_args(wrapped, args, kwargs)
+            meter_provider = bound_args.get("meter_provider")
 
-    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
-        return wrapped(*args, **kwargs)
-
-    bound_args = bind_args(wrapped, args, kwargs)
-    meter_provider = bound_args.get("meter_provider")
-
-    if meter_provider is not None:
-        _subscribe_meter_provider(settings, meter_provider)
+            if meter_provider is not None:
+                _subscribe_meter_provider(settings, meter_provider)
+    except Exception:
+        _logger.debug("Failed to subscribe MeterProvider to New Relic.", exc_info=True)
 
     return wrapped(*args, **kwargs)
 
 
 def wrap_get_meter_provider(wrapped, instance, args, kwargs):
-    # This needs to act as a singleton, like the agent instance.
-    # We should initialize the agent here as well, if there is
-    # not an instance already.
+    try:
+        # This needs to act as a singleton, like the agent instance.
+        # We should initialize the agent here as well, if there is
+        # not an instance already.
+        application = application_instance()
+        if not application.active:
+            # Force application registration if not already active
+            application.activate()
 
-    application = application_instance()
-    if not application.active:
-        # Force application registration if not already active
-        application.activate()
-
-    settings = application.settings or global_settings()
-
-    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+        settings = application.settings or global_settings()
+        enabled = not settings or (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled)
+    except Exception:
+        _logger.debug("Failed to initialize New Relic for get_meter_provider.", exc_info=True)
         return wrapped(*args, **kwargs)
 
     meter_provider = wrapped(*args, **kwargs)
-    if meter_provider and (application._agent._meter_provider is None):
-        # Accounts for a scenario where the meter_provider may have been
-        # set up but outside of the scope of New Relic's instrumentation.
-        _subscribe_meter_provider(settings, meter_provider)
+
+    if enabled:
+        try:
+            if meter_provider and (application._agent._meter_provider is None):
+                # Accounts for a scenario where the meter_provider may have been
+                # set up but outside of the scope of New Relic's instrumentation.
+                _subscribe_meter_provider(settings, meter_provider)
+        except Exception:
+            _logger.debug("Failed to subscribe MeterProvider to New Relic.", exc_info=True)
 
     return meter_provider
 
@@ -467,48 +484,77 @@ def _record_output_bytes(byte_count):
     _record_metrics_supportability_metric("Output/Bytes", byte_count, prefix="Supportability/Python/OTLP")
 
 
+def _is_called_from_otel_instrumentation():
+    """Whether `get_meter()` was called by an OpenTelemetry instrumentation library
+    (the zero-code case) rather than by user code."""
+    try:
+        frame = sys._getframe(1)
+        while frame is not None:
+            module = frame.f_globals.get("__name__", "")
+            # Skip over the wrapper machinery and the OpenTelemetry API itself.
+            if not module.startswith(("newrelic.", "wrapt", "opentelemetry.metrics")):
+                return module.startswith("opentelemetry.instrumentation")
+            frame = frame.f_back
+    except Exception:
+        _logger.debug("Unable to determine the get_meter() caller.", exc_info=True)
+    return True  # When unsure, do not warn.
+
+
 def wrap_get_meter_api(wrapped, instance, args, kwargs):
-    application = application_instance()
-    if not application.active:
-        # Force application registration if not already active
-        application.activate()
+    bound_args = None
 
-    settings = application.settings or global_settings()
+    try:
+        application = application_instance()
+        if not application.active:
+            # Force application registration if not already active
+            application.activate()
 
-    if settings and not (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+        settings = application.settings or global_settings()
+
+        if not settings or (settings.opentelemetry.enabled and settings.opentelemetry.metrics.enabled):
+            bound_args = bind_args(wrapped, args, kwargs)
+            meter_provider = bound_args.get("meter_provider")
+
+            if not meter_provider and application._agent._meter_provider:
+                bound_args["meter_provider"] = meter_provider = application._agent._meter_provider
+
+            if not meter_provider:
+                # This accounts for a scenario where the meter_provider
+                # is expected to be set up by the OpenTelemetry Agent
+                # for library instrumentations/zero code implementations.
+                from opentelemetry.metrics import set_meter_provider
+
+                if not _is_called_from_otel_instrumentation():
+                    _logger.warning(
+                        "`get_meter()` was called before a MeterProvider was set, so the New Relic agent "
+                        "is creating and setting the global MeterProvider. If you intended to use your own "
+                        "MeterProvider, call `set_meter_provider()` with it, or set it earlier in your code, "
+                        "before any call to `get_meter()`. OpenTelemetry only allows the global "
+                        "MeterProvider to be set once."
+                    )
+
+                try:
+                    from opentelemetry.sdk.metrics import MeterProvider
+
+                    meter_provider = MeterProvider()
+                except ImportError:
+                    _logger.warning("`opentelemetry-sdk` is not installed. Falling back to NoOpMeterProvider.")
+
+                    if application._agent._meter_provider is None:
+                        from opentelemetry.metrics import NoOpMeterProvider
+
+                        application._agent._meter_provider = NoOpMeterProvider()
+
+                    meter_provider = application._agent._meter_provider
+
+                set_meter_provider(meter_provider)
+                bound_args["meter_provider"] = meter_provider
+    except Exception:
+        _logger.debug("Failed to set up MeterProvider for get_meter.", exc_info=True)
+        bound_args = None
+
+    if bound_args is None:
         return wrapped(*args, **kwargs)
-
-    bound_args = bind_args(wrapped, args, kwargs)
-    meter_provider = bound_args.get("meter_provider")
-
-    if not meter_provider and application._agent._meter_provider:
-        bound_args["meter_provider"] = meter_provider = application._agent._meter_provider
-
-    if not meter_provider:
-        # This accounts for a scenario where the meter_provider
-        # is expected to be set up by the OpenTelemetry Agent
-        # for library instrumentations/zero code implementations.
-        from opentelemetry.metrics import set_meter_provider
-
-        try:
-            from opentelemetry.sdk.metrics import MeterProvider
-
-            meter_provider = MeterProvider()
-        except ImportError:
-            _logger.warning("`opentelemetry-sdk` is not installed. Falling back to NoOpMeterProvider.")
-
-            if application._agent._meter_provider is None:
-                from opentelemetry.metrics import NoOpMeterProvider
-
-                application._agent._meter_provider = NoOpMeterProvider()
-
-            meter_provider = application._agent._meter_provider
-        except Exception:
-            _logger.debug("Failed to initialize MeterProvider.", exc_info=True)
-            return wrapped(*args, **kwargs)
-
-        set_meter_provider(meter_provider)
-        bound_args["meter_provider"] = meter_provider
 
     return wrapped(**bound_args)
 

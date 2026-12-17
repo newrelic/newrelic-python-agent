@@ -1095,23 +1095,8 @@ def meter_provider_resource_and_reader_generator(settings):
             session = requests.Session()
             session.proxies.update(proxies)
 
-        class _NewRelicMetricExporter(OTLPMetricExporter):
-            """
-            Applies the New Relic resource at export time only, so the user's
-            MeterProvider resource and any of the user's own readers are untouched.
-            """
-
-            def export(self, metrics_data, *args, **kwargs):
-                metrics_data = replace(
-                    metrics_data,
-                    resource_metrics=[
-                        replace(rm, resource=rm.resource.merge(resource))
-                        for rm in metrics_data.resource_metrics
-                    ],
-                )
-                return super().export(metrics_data, *args, **kwargs)
-
-        resource = Resource.create(
+        # `service.instance.id` must stay stable across exports, so it is generated once.
+        base_resource = Resource.create(
             attributes={
                 "service.name": settings.app_name,
                 "telemetry.sdk.language": "python",
@@ -1120,10 +1105,53 @@ def meter_provider_resource_and_reader_generator(settings):
             }
         )
 
+        def metrics_endpoint(endpoint_settings):
+            return f"https://{endpoint_settings.host}:{endpoint_settings.port or 443}/v1/metrics"
+
+        def connected_settings():
+            # Instrumentors (and so this exporter) can be created before the agent
+            # connects.  The host, port, and `otlp_resource_attributes` (including
+            # `entity.guid`) returned by the connect cycle only exist on the connected
+            # application's settings, so they are looked up when exporting.
+            try:
+                return application_instance(activate=False).settings or settings
+            except Exception:
+                _logger.debug("Unable to read connected New Relic settings.", exc_info=True)
+                return settings
+
+        def current_resource(current_settings):
+            attributes = current_settings.otlp_resource_attributes
+            return base_resource.merge(Resource(attributes)) if attributes else base_resource
+
+        class _NewRelicMetricExporter(OTLPMetricExporter):
+            """
+            Applies the New Relic resource at export time only, so the user's
+            MeterProvider resource and any of the user's own readers are untouched.
+            """
+
+            def export(self, metrics_data, *args, **kwargs):
+                try:
+                    current_settings = connected_settings()
+                    endpoint = metrics_endpoint(current_settings)
+                    nr_resource = current_resource(current_settings)
+                except Exception:
+                    _logger.debug("Unable to refresh New Relic OTLP endpoint and resource.", exc_info=True)
+                    endpoint, nr_resource = metrics_endpoint(settings), base_resource
+
+                # The HTTP client reads its endpoint on every request.
+                self._client._endpoint = self._endpoint = endpoint
+                metrics_data = replace(
+                    metrics_data,
+                    resource_metrics=[
+                        replace(rm, resource=rm.resource.merge(nr_resource)) for rm in metrics_data.resource_metrics
+                    ],
+                )
+                return super().export(metrics_data, *args, **kwargs)
+
         exporter = _NewRelicMetricExporter(
             # `port` will default to 443, but audit log will
             # show `0` for port unless otherwise specified.
-            endpoint=f"https://{settings.host}:{settings.port or 443}/v1/metrics",
+            endpoint=metrics_endpoint(settings),
             headers={"api-key": settings.license_key},
             timeout=export_timeout / 1000,
             compression=Compression.Gzip,
@@ -1141,7 +1169,7 @@ def meter_provider_resource_and_reader_generator(settings):
         reader = PeriodicExportingMetricReader(
             exporter, export_interval_millis=export_interval, export_timeout_millis=export_timeout
         )
-        return resource, reader
+        return base_resource, reader
     except Exception as exc:
         _logger.debug("Unable to generate New Relic meter provider resource and reader: %s", exc)
         return None, None

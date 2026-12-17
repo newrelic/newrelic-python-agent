@@ -18,6 +18,7 @@ import sys
 import time
 from base64 import b64encode
 from collections.abc import Mapping
+import uuid
 from contextlib import contextmanager
 from dataclasses import asdict, is_dataclass
 
@@ -47,6 +48,7 @@ from newrelic.api.message_transaction import MessageTransaction
 from newrelic.api.time_trace import add_custom_span_attribute, current_trace, notice_error
 from newrelic.api.transaction import Sentinel, current_transaction
 from newrelic.api.web_transaction import WebTransaction, WSGIWebTransaction
+from newrelic.common.opentelemetry_conflicting_metrics import NEW_RELIC_METRICS
 from newrelic.core.attribute import sanitize
 from newrelic.core.config import global_settings
 from newrelic.core.database_utils import (
@@ -56,6 +58,7 @@ from newrelic.core.database_utils import (
     get_database_operation_target_from_statement,
 )
 from newrelic.core.otlp_utils import create_resource
+from newrelic.network.addresses import proxy_details
 
 _logger = logging.getLogger(__name__)
 
@@ -1012,8 +1015,20 @@ class Tracer(otel_api_trace.Tracer):
 
 
 class TracerProvider(otel_api_trace.TracerProvider):
-    def __init__(self, *args, **kwargs):
-        self._resource = create_resource(hybrid_bridge=True)
+    def __init__(self, settings, *args, **kwargs):
+        try:
+            from opentelemetry.sdk.resources import Resource
+
+            self._resource = Resource.create(
+                attributes={
+                    "service.name": settings.app_name,
+                    "telemetry.sdk.language": "python",
+                    "service.instance.id": str(uuid.uuid4()),
+                    **settings.otlp_resource_attributes,
+                }
+            )
+        except ImportError:
+            self._resource = create_resource(hybrid_bridge=True)
 
     def get_tracer(
         self,
@@ -1033,3 +1048,115 @@ class TracerProvider(otel_api_trace.TracerProvider):
             resource=self._resource,
             **kwargs,
         )
+
+
+def meter_provider_resource_and_reader_generator(settings):
+    try:
+        import requests
+        from opentelemetry.exporter.otlp.proto.http import Compression
+        from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+        from opentelemetry.sdk.metrics import (
+            Counter,
+            Histogram,
+            ObservableCounter,
+            ObservableGauge,
+            ObservableUpDownCounter,
+            UpDownCounter,
+        )
+        from opentelemetry.sdk.metrics.export import AggregationTemporality, PeriodicExportingMetricReader
+        from opentelemetry.sdk.metrics.view import ExponentialBucketHistogramAggregation
+        from opentelemetry.sdk.resources import Resource
+
+        if settings.opentelemetry.metrics.export_interval <= settings.opentelemetry.metrics.export_timeout:
+            _logger.warning(
+                "Invalid export settings.  Export interval is less "
+                "than or equal to export timeout.  Reverting to "
+                "default values: export_interval=60000 ms and "
+                "export_timeout=10000 ms"
+            )
+            settings.opentelemetry.metrics.export_interval = 60000
+            settings.opentelemetry.metrics.export_timeout = 10000
+        elif settings.opentelemetry.metrics.export_interval <= 0 or settings.opentelemetry.metrics.export_timeout <= 0:
+            _logger.warning(
+                "Invalid export settings.  Export interval and export timeout must be positive. "
+                "Reverting to default values: export_interval=60000 ms and export_timeout=10000 ms"
+            )
+            settings.opentelemetry.metrics.export_interval = 60000
+            settings.opentelemetry.metrics.export_timeout = 10000
+
+        export_interval = settings.opentelemetry.metrics.export_interval
+        export_timeout = settings.opentelemetry.metrics.export_timeout
+
+        proxies = proxy_details(
+            settings.proxy_scheme, settings.proxy_host, settings.proxy_port, settings.proxy_user, settings.proxy_pass
+        )
+        session = None
+        if proxies:
+            session = requests.Session()
+            session.proxies.update(proxies)
+
+        exporter = OTLPMetricExporter(
+            # `port` will default to 443, but audit log will
+            # show `0` for port unless otherwise specified.
+            endpoint=f"https://{settings.host}:{settings.port or 443}/v1/metrics",
+            headers={"api-key": settings.license_key},
+            timeout=export_timeout / 1000,
+            compression=Compression.Gzip,
+            session=session,
+            preferred_temporality={
+                Counter: AggregationTemporality.DELTA,
+                ObservableCounter: AggregationTemporality.DELTA,
+                Histogram: AggregationTemporality.DELTA,
+                UpDownCounter: AggregationTemporality.CUMULATIVE,
+                ObservableUpDownCounter: AggregationTemporality.CUMULATIVE,
+                ObservableGauge: AggregationTemporality.CUMULATIVE,
+            },
+            preferred_aggregation={Histogram: ExponentialBucketHistogramAggregation()},
+        )
+        reader = PeriodicExportingMetricReader(
+            exporter, export_interval_millis=export_interval, export_timeout_millis=export_timeout
+        )
+        resource = Resource.create(
+            attributes={
+                "service.name": settings.app_name,
+                "telemetry.sdk.language": "python",
+                "service.instance.id": str(uuid.uuid4()),
+                **settings.otlp_resource_attributes,
+            }
+        )
+        return resource, reader
+    except Exception as exc:
+        _logger.debug("Unable to generate New Relic meter provider resource and reader: %s", exc)
+        return None, None
+
+
+def views_generator():
+    settings = global_settings()
+
+    try:
+        from opentelemetry.sdk.metrics.view import DropAggregation, View
+    except ImportError:
+        # This should not be possible.
+        _logger.warning("OpenTelemetry SDK not available, skipping view generation")
+        return []
+    except Exception as e:
+        _logger.warning("Error generating views: %s", e)
+        return []
+
+    user_include = settings.opentelemetry.metrics.include
+    user_exclude = settings.opentelemetry.metrics.exclude
+
+    # User include set overrides internal exclude set
+    final_include_set = user_include - NEW_RELIC_METRICS
+
+    # User exclude set overrides user include set
+    final_include_set -= user_exclude
+    final_exclude_set = user_exclude | (
+        NEW_RELIC_METRICS - user_include
+    )  # should this be user_include or final_include_set or neither?
+
+    exclude_views = [View(instrument_name=name, aggregation=DropAggregation()) for name in final_exclude_set]
+    include_views = [View(instrument_name=name) for name in final_include_set]
+
+    views = exclude_views + include_views
+    return views

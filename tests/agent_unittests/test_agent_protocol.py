@@ -16,8 +16,6 @@ import logging
 import os
 import ssl
 import sys
-import tempfile
-from pathlib import Path
 
 import pytest
 import testing_support.certs as testing_certs
@@ -287,13 +285,14 @@ def connect_payload_asserts(
     assert len(payload_data["security_settings"]) == 2
     assert payload_data["security_settings"]["capture_params"] == CAPTURE_PARAMS
     assert payload_data["security_settings"]["transaction_tracer"] == {"record_sql": RECORD_SQL}
-    assert len(payload_data["settings"]) == 7
+    assert len(payload_data["settings"]) == 8
     assert payload_data["settings"]["browser_monitoring.loader"] == (BROWSER_MONITORING_LOADER)
     assert payload_data["settings"]["browser_monitoring.debug"] == (BROWSER_MONITORING_DEBUG)
     assert payload_data["settings"]["browser_monitoring.version"] == (BROWSER_MONITORING_VERSION)
     assert payload_data["settings"]["ai_monitoring.enabled"] is False
     assert payload_data["settings"]["opentelemetry.enabled"] is False
     assert payload_data["settings"]["opentelemetry.traces.enabled"] is True
+    assert payload_data["settings"]["opentelemetry.metrics.enabled"] is True
     assert payload_data["settings"]["distributed_tracing.sampler.adaptive_sampling_target"] == 10
 
     utilization_len = 5
@@ -559,20 +558,14 @@ def test_serverless_protocol_finalize(capsys):
     assert data["metadata"]["agent_language"] == "python"
 
 
-def test_audit_logging():
-    with tempfile.NamedTemporaryFile(delete=False) as f:
-        f.write(b"*\n")
-
-    settings = finalize_application_settings({"audit_log_file": f.name})
+def test_audit_logging(audit_log):
+    settings = finalize_application_settings({"license_key": "123LICENSEKEY"})
     protocol = AgentProtocol(settings, client_cls=HttpClientRecorder)
     protocol.send("preconnect")
 
-    audit_log_path = Path(f.name)
-    with audit_log_path.open() as f:
-        audit_log_contents = f.read()
-
-    assert audit_log_contents.startswith("*\n")
-    assert len(audit_log_contents) > 2
+    audit_log_contents = audit_log.getvalue()
+    assert "'method': 'preconnect'" in audit_log_contents
+    assert "123LICENSEKEY" not in audit_log_contents
 
 
 @pytest.mark.parametrize("ca_bundle_path", (None, TESTING_CERTS))

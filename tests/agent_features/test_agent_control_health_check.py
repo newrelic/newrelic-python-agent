@@ -44,22 +44,23 @@ def _wrap_get_service_linking_metadata(wrapped, instance, args, kwargs):
 
 
 def get_health_file_contents(tmp_path, timeout=30.0):
-    # Grab the file we just wrote to and read its contents
-    health_files = list(Path(tmp_path).iterdir())
-    while len(health_files) == 0 and timeout > 0:
+    # Grab the file we just wrote to and read its contents. The agent creates the
+    # file (empty) before writing to it, so wait for content and not just the file.
+    while True:
+        health_files = list(Path(tmp_path).iterdir())
+        if health_files:
+            assert len(health_files) == 1, f"Expected exactly one health file to be created. Got: {len(health_files)}"
+
+            with health_files[0].open() as f:
+                contents = f.readlines()
+            if contents:
+                return contents
+
+        if timeout <= 0:
+            raise RuntimeError("Health file was not written within the expected time")
+
         time.sleep(0.1)
         timeout -= 0.1
-        health_files = list(Path(tmp_path).iterdir())
-
-    if not health_files:
-        raise RuntimeError("Health file was not created within the expected time")
-
-    assert len(health_files) == 1, f"Expected exactly one health file to be created. Got: {len(health_files)}"
-
-    health_file = health_files[0]
-    with health_file.open() as f:
-        contents = f.readlines()
-        return contents
 
 
 @pytest.fixture(autouse=True)

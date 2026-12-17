@@ -15,13 +15,21 @@
 import functools
 import logging
 
+from newrelic.api.application import application_instance
 from newrelic.api.time_trace import TimeTrace, current_trace
+from newrelic.api.transaction import current_transaction
 from newrelic.common.async_wrapper import async_wrapper as get_async_wrapper
 from newrelic.common.object_wrapper import FunctionWrapper, wrap_object
+from newrelic.core.config import global_settings
 from newrelic.core.database_node import DatabaseNode
 from newrelic.core.stack_trace import current_stack
 
 _logger = logging.getLogger(__name__)
+
+_SQL_METADATA_COMMENT_PREFIX = "/*nr_service_guid="
+_SQL_METADATA_COMMENT_SUFFIX = "*/ "
+_SQL_METADATA_COMMENT_PREFIX_BYTES = _SQL_METADATA_COMMENT_PREFIX.encode("utf-8")
+_SQL_METADATA_COMMENT_SUFFIX_BYTES = _SQL_METADATA_COMMENT_SUFFIX.encode("utf-8")
 
 
 def register_database_client(
@@ -46,6 +54,48 @@ def register_database_client(
     dbapi2_module._nr_explain_query = explain_query
     dbapi2_module._nr_explain_stmts = explain_stmts
     dbapi2_module._nr_instance_info = instance_info
+
+
+def prepend_sql_metadata_comments(sql, application=None):
+    """Prepend the entity GUID comment to a SQL statement, if enabled."""
+    if not isinstance(sql, (str, bytes)):
+        return sql
+
+    if application is None:
+        txn = current_transaction()
+        application = txn and txn.application
+
+    if application is None:
+        application = application_instance(activate=False)
+
+    if not application:
+        return sql
+
+    settings = application.settings or global_settings()
+    if not (settings.transaction_tracer.sql_metadata_comments.enabled and settings.entity_guid):
+        return sql
+
+    if sql.startswith(_SQL_METADATA_COMMENT_PREFIX if isinstance(sql, str) else _SQL_METADATA_COMMENT_PREFIX_BYTES):
+        return sql
+
+    comment = f'{_SQL_METADATA_COMMENT_PREFIX}"{settings.entity_guid}"{_SQL_METADATA_COMMENT_SUFFIX}'
+    return comment + sql if isinstance(sql, str) else comment.encode("utf-8") + sql
+
+
+def strip_sql_metadata_comments(sql):
+    """Remove a comment added by prepend_sql_metadata_comments, for SQL read back from a driver."""
+    if isinstance(sql, str):
+        prefix, suffix = _SQL_METADATA_COMMENT_PREFIX, _SQL_METADATA_COMMENT_SUFFIX
+    elif isinstance(sql, bytes):
+        prefix, suffix = _SQL_METADATA_COMMENT_PREFIX_BYTES, _SQL_METADATA_COMMENT_SUFFIX_BYTES
+    else:
+        return sql
+
+    if not sql.startswith(prefix):
+        return sql
+
+    end = sql.find(suffix, len(prefix))
+    return sql if end == -1 else sql[end + len(suffix) :]
 
 
 class DatabaseTrace(TimeTrace):
@@ -199,6 +249,10 @@ class DatabaseTrace(TimeTrace):
         self.host = host
         self.port_path_or_id = port_path_or_id
         self.database_name = database_name
+
+    def prepend_sql_metadata_comments(self, sql):
+        """Prepend the entity GUID comment of this trace's application to a SQL statement, if enabled."""
+        return prepend_sql_metadata_comments(sql, application=self.application)
 
     def terminal_node(self):
         return True

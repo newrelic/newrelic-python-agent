@@ -220,6 +220,10 @@ def _uncomment_sql(sql):
     return _uncomment_sql_re.sub("", sql)
 
 
+def _obfuscate_comments_sql(sql):
+    return _uncomment_sql_re.sub("?", sql)
+
+
 # Parser routines for the different SQL statement operation types.
 #
 # Picking out the name of the target identifier for the specific
@@ -864,7 +868,7 @@ class SQLStatement:
     @property
     def obfuscated(self):
         if self._obfuscated is None:
-            self._obfuscated = _uncomment_sql(_obfuscate_sql(self.sql, self.database))
+            self._obfuscated = _obfuscate_comments_sql(_obfuscate_sql(self.sql, self.database))
         return self._obfuscated
 
     @property

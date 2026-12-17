@@ -584,6 +584,25 @@ def test_ai_monitoring_enabled_from_ssc_high_security_mode():
     assert app_settings.ai_monitoring.basic_telemetry.enabled is False
 
 
+@pytest.mark.parametrize(
+    "guid,expected",
+    [
+        ("MTIzNDU2fEFQTXxBUFBMSUNBVElPTnwxMjM", "MTIzNDU2fEFQTXxBUFBMSUNBVElPTnwxMjM"),
+        ("abc_DEF-123", "abc_DEF-123"),
+        ("abc def", None),
+        ('abc"*/ DROP', None),
+        ("abc\n", None),
+        ("a=b", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_entity_guid_validated(guid, expected):
+    app_settings = apply_server_side_settings({"entity_guid": guid}, settings=copy.deepcopy(global_settings()))
+
+    assert app_settings.entity_guid == expected
+
+
 translate_deprecated_settings_tests = [
     # Nothing in here right now.
 ]

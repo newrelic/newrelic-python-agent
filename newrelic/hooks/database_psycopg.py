@@ -16,7 +16,7 @@ import inspect
 import os
 from urllib.parse import parse_qsl, unquote
 
-from newrelic.api.database_trace import DatabaseTrace, register_database_client
+from newrelic.api.database_trace import DatabaseTrace, prepend_sql_metadata_comments, register_database_client
 from newrelic.api.function_trace import FunctionTrace
 from newrelic.common.object_names import callable_name
 from newrelic.common.object_wrapper import ObjectProxy, wrap_function_wrapper, wrap_object
@@ -97,8 +97,13 @@ class ConnectionSaveParamsWrapper(DBAPI2ConnectionWrapper):
                 sql_parameters=params,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ):
-                cursor = self.__wrapped__.execute(query, params, *args, **kwargs)
+            ) as trace:
+                cursor = self.__wrapped__.execute(
+                    prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)),
+                    params,
+                    *args,
+                    **kwargs,
+                )
         else:
             with DatabaseTrace(
                 sql=query,
@@ -108,8 +113,10 @@ class ConnectionSaveParamsWrapper(DBAPI2ConnectionWrapper):
                 sql_parameters=None,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ):
-                cursor = self.__wrapped__.execute(query, **kwargs)
+            ) as trace:
+                cursor = self.__wrapped__.execute(
+                    prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)), **kwargs
+                )
 
         return self.__cursor_wrapper__(cursor, self._nr_dbapi2_module, self._nr_connect_params, (args, kwargs))
 
@@ -241,8 +248,13 @@ class AsyncConnectionSaveParamsWrapper(DBAPI2AsyncConnectionWrapper):
                 sql_parameters=params,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ):
-                cursor = await self.__wrapped__.execute(query, params, *args, **kwargs)
+            ) as trace:
+                cursor = await self.__wrapped__.execute(
+                    prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)),
+                    params,
+                    *args,
+                    **kwargs,
+                )
         else:
             with DatabaseTrace(
                 sql=query,
@@ -252,8 +264,10 @@ class AsyncConnectionSaveParamsWrapper(DBAPI2AsyncConnectionWrapper):
                 sql_parameters=None,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ):
-                cursor = await self.__wrapped__.execute(query, **kwargs)
+            ) as trace:
+                cursor = await self.__wrapped__.execute(
+                    prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)), **kwargs
+                )
 
         return self.__cursor_wrapper__(cursor, self._nr_dbapi2_module, self._nr_connect_params, (args, kwargs))
 

@@ -12,7 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from newrelic.api.database_trace import DatabaseTrace, register_database_client
+from newrelic.api.database_trace import (
+    DatabaseTrace,
+    prepend_sql_metadata_comments,
+    register_database_client,
+    strip_sql_metadata_comments,
+)
 from newrelic.api.datastore_trace import DatastoreTrace
 from newrelic.common.object_wrapper import ObjectProxy, wrap_function_wrapper
 
@@ -41,7 +46,7 @@ register_database_client(
 class ProtocolProxy(ObjectProxy):
     async def bind_execute(self, state, *args, **kwargs):
         with DatabaseTrace(
-            state.query,
+            strip_sql_metadata_comments(state.query),
             dbapi2_module=PostgresApi,
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.bind_execute,
@@ -50,7 +55,7 @@ class ProtocolProxy(ObjectProxy):
 
     async def bind_execute_many(self, state, *args, **kwargs):
         with DatabaseTrace(
-            state.query,
+            strip_sql_metadata_comments(state.query),
             dbapi2_module=PostgresApi,
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.bind_execute_many,
@@ -59,7 +64,7 @@ class ProtocolProxy(ObjectProxy):
 
     async def bind(self, state, *args, **kwargs):
         with DatabaseTrace(
-            state.query,
+            strip_sql_metadata_comments(state.query),
             dbapi2_module=PostgresApi,
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.bind,
@@ -68,7 +73,7 @@ class ProtocolProxy(ObjectProxy):
 
     async def execute(self, state, *args, **kwargs):
         with DatabaseTrace(
-            state.query,
+            strip_sql_metadata_comments(state.query),
             dbapi2_module=PostgresApi,
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.execute,
@@ -81,8 +86,10 @@ class ProtocolProxy(ObjectProxy):
             dbapi2_module=PostgresApi,
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.query,
-        ):
-            return await self.__wrapped__.query(query, *args, **kwargs)
+        ) as trace:
+            return await self.__wrapped__.query(
+                prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)), *args, **kwargs
+            )
 
     async def prepare(self, stmt_name, query, *args, **kwargs):
         with DatabaseTrace(
@@ -90,8 +97,13 @@ class ProtocolProxy(ObjectProxy):
             dbapi2_module=PostgresApi,
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.prepare,
-        ):
-            return await self.__wrapped__.prepare(stmt_name, query, *args, **kwargs)
+        ) as trace:
+            return await self.__wrapped__.prepare(
+                stmt_name,
+                prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)),
+                *args,
+                **kwargs,
+            )
 
     async def copy_in(self, copy_stmt, *args, **kwargs):
         with DatabaseTrace(

@@ -24,7 +24,6 @@ import time
 from pathlib import Path
 from queue import Queue
 
-from newrelic.admin.record_deploy import record_deploy
 from newrelic.api.application import application_instance, application_settings, register_application
 from newrelic.api.ml_model import set_llm_token_count_callback
 from newrelic.common.agent_http import DeveloperModeClient
@@ -208,14 +207,6 @@ def collector_agent_registration_fixture(
         if should_initialize_agent:
             initialize_agent(app_name=app_name, default_settings=default_settings)
 
-        settings = global_settings()
-
-        # Determine if should be using an internal fake local
-        # collector for the test.
-
-        use_fake_collector = _environ_as_bool("NEW_RELIC_FAKE_COLLECTOR", False)
-        use_developer_mode = _environ_as_bool("NEW_RELIC_DEVELOPER_MODE", use_fake_collector)
-
         # Catch exceptions in the harvest thread and reraise them in the main
         # thread. This way the tests will reveal any unhandled exceptions in
         # either of the two agent threads.
@@ -232,37 +223,6 @@ def collector_agent_registration_fixture(
         # Force registration of the application.
 
         application = register_application()
-
-        # Attempt to record deployment marker for test. It's ok
-        # if the deployment marker does not record successfully.
-
-        api_host = settings.host
-
-        if api_host is None:
-            api_host = "api.newrelic.com"
-        elif api_host == "staging-collector.newrelic.com":
-            api_host = "staging-api.newrelic.com"
-
-        if not use_fake_collector and not use_developer_mode:
-            description = Path(sys.prefix).resolve().name
-            try:
-                _logger.debug("Record deployment marker host: %s", api_host)
-                record_deploy(
-                    host=api_host,
-                    api_key=settings.api_key,
-                    app_name=settings.app_name,
-                    description=description,
-                    port=settings.port or 443,
-                    proxy_scheme=settings.proxy_scheme,
-                    proxy_host=settings.proxy_host,
-                    proxy_user=settings.proxy_user,
-                    proxy_pass=settings.proxy_pass,
-                    timeout=settings.agent_limits.data_collector_timeout,
-                    ca_bundle_path=settings.ca_bundle_path,
-                    disable_certificate_validation=settings.debug.disable_certificate_validation,
-                )
-            except Exception:
-                _logger.exception("Unable to record deployment marker.")
 
         yield application
 
@@ -283,14 +243,6 @@ def django_collector_agent_registration_fixture(
         if should_initialize_agent:
             initialize_agent(app_name=app_name, default_settings=settings_fixture)
 
-        settings = global_settings()
-
-        # Determine if should be using an internal fake local
-        # collector for the test.
-
-        use_fake_collector = _environ_as_bool("NEW_RELIC_FAKE_COLLECTOR", False)
-        use_developer_mode = _environ_as_bool("NEW_RELIC_DEVELOPER_MODE", use_fake_collector)
-
         # Catch exceptions in the harvest thread and reraise them in the main
         # thread. This way the tests will reveal any unhandled exceptions in
         # either of the two agent threads.
@@ -307,37 +259,6 @@ def django_collector_agent_registration_fixture(
         # Force registration of the application.
 
         application = register_application()
-
-        # Attempt to record deployment marker for test. It's ok
-        # if the deployment marker does not record successfully.
-
-        api_host = settings.host
-
-        if api_host is None:
-            api_host = "api.newrelic.com"
-        elif api_host == "staging-collector.newrelic.com":
-            api_host = "staging-api.newrelic.com"
-
-        if not use_fake_collector and not use_developer_mode:
-            description = Path(os.path.normpath(sys.prefix)).name
-            try:
-                _logger.debug("Record deployment marker host: %s", api_host)
-                record_deploy(
-                    host=api_host,
-                    api_key=settings.api_key,
-                    app_name=settings.app_name,
-                    description=description,
-                    port=settings.port or 443,
-                    proxy_scheme=settings.proxy_scheme,
-                    proxy_host=settings.proxy_host,
-                    proxy_user=settings.proxy_user,
-                    proxy_pass=settings.proxy_pass,
-                    timeout=settings.agent_limits.data_collector_timeout,
-                    ca_bundle_path=settings.ca_bundle_path,
-                    disable_certificate_validation=settings.debug.disable_certificate_validation,
-                )
-            except Exception:
-                _logger.exception("Unable to record deployment marker.")
 
         yield application
 

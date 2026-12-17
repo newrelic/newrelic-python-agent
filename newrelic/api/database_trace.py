@@ -50,12 +50,14 @@ def register_database_client(
     dbapi2_module._nr_instance_info = instance_info
 
 
-def prepend_sql_metadata_comments(sql):
+def prepend_sql_metadata_comments(sql, application=None):
     """Prepend the entity GUID comment to a SQL statement, if enabled."""
     if not isinstance(sql, (str, bytes)):
         return sql
 
-    application = application_instance(activate=False)
+    if application is None:
+        application = application_instance(activate=False)
+
     if not application:
         return sql
 
@@ -222,6 +224,10 @@ class DatabaseTrace(TimeTrace):
         self.host = host
         self.port_path_or_id = port_path_or_id
         self.database_name = database_name
+
+    def prepend_sql_metadata_comments(self, sql):
+        """Prepend the entity GUID comment of this trace's application to a SQL statement, if enabled."""
+        return prepend_sql_metadata_comments(sql, application=self.application)
 
     def terminal_node(self):
         return True

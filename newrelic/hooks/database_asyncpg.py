@@ -81,8 +81,10 @@ class ProtocolProxy(ObjectProxy):
             dbapi2_module=PostgresApi,
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.query,
-        ):
-            return await self.__wrapped__.query(prepend_sql_metadata_comments(query), *args, **kwargs)
+        ) as trace:
+            return await self.__wrapped__.query(
+                prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)), *args, **kwargs
+            )
 
     async def prepare(self, stmt_name, query, *args, **kwargs):
         with DatabaseTrace(
@@ -90,8 +92,13 @@ class ProtocolProxy(ObjectProxy):
             dbapi2_module=PostgresApi,
             connect_params=getattr(self, "_nr_connect_params", None),
             source=self.__wrapped__.prepare,
-        ):
-            return await self.__wrapped__.prepare(stmt_name, prepend_sql_metadata_comments(query), *args, **kwargs)
+        ) as trace:
+            return await self.__wrapped__.prepare(
+                stmt_name,
+                prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)),
+                *args,
+                **kwargs,
+            )
 
     async def copy_in(self, copy_stmt, *args, **kwargs):
         with DatabaseTrace(

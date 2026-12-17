@@ -61,6 +61,10 @@ class TimeTrace:
         return self.root and self.root.transaction
 
     @property
+    def application(self):
+        return self.transaction and self.transaction._application
+
+    @property
     def settings(self):
         transaction = self.transaction
         return transaction and transaction.settings

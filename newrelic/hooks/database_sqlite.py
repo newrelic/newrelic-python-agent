@@ -63,11 +63,17 @@ class ConnectionWrapper(DBAPI2ConnectionWrapper):
         if parameters is not DEFAULT:
             with DatabaseTrace(
                 sql, self._nr_dbapi2_module, self._nr_connect_params, None, parameters, source=self.__wrapped__.execute
-            ):
-                return self.__wrapped__.execute(prepend_sql_metadata_comments(sql), parameters)
+            ) as trace:
+                return self.__wrapped__.execute(
+                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)), parameters
+                )
         else:
-            with DatabaseTrace(sql, self._nr_dbapi2_module, self._nr_connect_params, source=self.__wrapped__.execute):
-                return self.__wrapped__.execute(prepend_sql_metadata_comments(sql))
+            with DatabaseTrace(
+                sql, self._nr_dbapi2_module, self._nr_connect_params, source=self.__wrapped__.execute
+            ) as trace:
+                return self.__wrapped__.execute(
+                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None))
+                )
 
     def executemany(self, sql, seq_of_parameters):
         try:
@@ -83,13 +89,19 @@ class ConnectionWrapper(DBAPI2ConnectionWrapper):
                 None,
                 parameters,
                 source=self.__wrapped__.executemany,
-            ):
-                return self.__wrapped__.executemany(prepend_sql_metadata_comments(sql), seq_of_parameters)
+            ) as trace:
+                return self.__wrapped__.executemany(
+                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)),
+                    seq_of_parameters,
+                )
         else:
             with DatabaseTrace(
                 sql, self._nr_dbapi2_module, self._nr_connect_params, None, source=self.__wrapped__.executemany
-            ):
-                return self.__wrapped__.executemany(prepend_sql_metadata_comments(sql), seq_of_parameters)
+            ) as trace:
+                return self.__wrapped__.executemany(
+                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)),
+                    seq_of_parameters,
+                )
 
     def executescript(self, sql_script):
         with DatabaseTrace(

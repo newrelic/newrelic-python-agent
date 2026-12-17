@@ -13,9 +13,7 @@
 # limitations under the License.
 
 import random
-import tempfile
 import time
-from pathlib import Path
 
 import pytest
 from testing_support.fixtures import failing_endpoint, override_generic_settings
@@ -299,15 +297,9 @@ endpoints_called = []
 
 @validate_metric_payload(metrics=required_metrics, endpoints_called=endpoints_called)
 @override_generic_settings(
-    settings,
-    {
-        "developer_mode": True,
-        "license_key": "**NOT A LICENSE KEY**",
-        "feature_flag": set(),
-        "audit_log_file": tempfile.NamedTemporaryFile().name,
-    },
+    settings, {"developer_mode": True, "license_key": "**NOT A LICENSE KEY**", "feature_flag": set()}
 )
-def test_application_harvest():
+def test_application_harvest(audit_log):
     app = Application("Python Agent Test (Harvest Loop)")
     app.connect_to_data_collector(None)
     app.harvest()
@@ -317,27 +309,19 @@ def test_application_harvest():
     assert endpoints_called[-2] == "metric_data"
 
     # verify audit log is not empty
-    with Path(settings.audit_log_file).open("rb") as f:
-        assert f.read()
+    assert audit_log.getvalue()
 
 
 @override_generic_settings(
-    settings,
-    {
-        "serverless_mode.enabled": True,
-        "license_key": "**NOT A LICENSE KEY**",
-        "feature_flag": set(),
-        "audit_log_file": tempfile.NamedTemporaryFile().name,
-    },
+    settings, {"serverless_mode.enabled": True, "license_key": "**NOT A LICENSE KEY**", "feature_flag": set()}
 )
-def test_serverless_application_harvest():
+def test_serverless_application_harvest(audit_log):
     app = Application("Python Agent Test (Serverless Harvest Loop)")
     app.connect_to_data_collector(None)
     app.harvest()
 
     # verify audit log is not empty
-    with Path(settings.audit_log_file).open("rb") as f:
-        assert f.read()
+    assert audit_log.getvalue()
 
 
 @pytest.mark.skip(reason="Partial granularity has been disabled")

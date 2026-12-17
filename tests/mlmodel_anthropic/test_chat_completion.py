@@ -317,3 +317,89 @@ def test_anthropic_chat_completion_ai_monitoring_disabled(exercise_model):
         max_tokens=100,
         temperature=0.7,
     )
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        # message_delta repeats every input token field
+        "Cached prompt test.",
+        # message_delta carries input_tokens but omits the cache fields
+        "Cached prompt partial delta test.",
+        # message_delta carries only output_tokens
+        "Cached prompt output only delta test.",
+    ],
+)
+@reset_core_stats_engine()
+def test_anthropic_chat_completion_includes_cache_tokens_in_prompt_tokens(
+    exercise_model, set_trace_info, is_streaming, prompt
+):
+    summary_attrs = {
+        "id": None,
+        "timestamp": None,
+        "span_id": None,
+        "trace_id": "trace-id",
+        "duration": None,
+        "request.model": "claude-4-5-sonnet",
+        "response.model": "claude-sonnet-4-5-20250929",
+        "request.temperature": 0.7,
+        "request.max_tokens": 100,
+        "response.usage.prompt_tokens": 1954,  # 41 + 1900 cache_read + 13 cache_creation
+        "response.usage.completion_tokens": 123,
+        "response.usage.total_tokens": 2077,
+        "response.choices.finish_reason": "end_turn",
+        "vendor": "anthropic",
+        "ingest_source": "Python",
+        "response.number_of_messages": 2,
+    }
+    if is_streaming:
+        summary_attrs["time_to_first_token"] = None
+
+    expected_events = [
+        ({"type": "LlmChatCompletionSummary"}, summary_attrs),
+        (
+            {"type": "LlmChatCompletionMessage"},
+            {
+                "id": None,
+                "timestamp": None,
+                "span_id": None,
+                "trace_id": "trace-id",
+                "content": prompt,
+                "role": "user",
+                "completion_id": None,
+                "sequence": 0,
+                "response.model": "claude-sonnet-4-5-20250929",
+                "token_count": 0,
+                "vendor": "anthropic",
+                "ingest_source": "Python",
+            },
+        ),
+        (
+            {"type": "LlmChatCompletionMessage"},
+            {
+                "id": None,
+                "span_id": None,
+                "trace_id": "trace-id",
+                "content": "Cached reply.",
+                "role": "assistant",
+                "completion_id": None,
+                "sequence": 1,
+                "response.model": "claude-sonnet-4-5-20250929",
+                "token_count": 0,
+                "vendor": "anthropic",
+                "is_response": True,
+                "ingest_source": "Python",
+            },
+        ),
+    ]
+
+    @validate_custom_events(expected_events)
+    @validate_custom_event_count(count=3)
+    @background_task(name="test_anthropic_chat_completion_includes_cache_tokens_in_prompt_tokens")
+    def _test():
+        set_trace_info()
+        exercise_model(
+            model="claude-4-5-sonnet", messages=[{"role": "user", "content": prompt}], max_tokens=100, temperature=0.7
+        )
+
+    _test()

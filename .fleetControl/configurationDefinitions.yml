@@ -15,7 +15,7 @@
 configurationDefinitions:
   - platform: KUBERNETESCLUSTER
     type: AgentConfig
-    version: 2.1.0
+    version: 2.2.0
     schema: ./schemas/config.json
     format: ini
     bindings:

@@ -143,6 +143,16 @@ STREAMED_RESPONSES = {
             'event: error\ndata: {"type": "error", "error": {"type": "api_error", "message": "The given model doesn\'t exist in the requested endpoint"}}\n\n'
         ],
     ],
+    "Overloaded after partial output.": [
+        {"content-type": "text/event-stream; charset=utf-8", "x-envoy-upstream-service-time": "40"},
+        200,
+        [
+            'event: message_start\ndata: {"message": {"id": "msg_bdrk_01ErrAfterPartialOutput", "container": null, "content": [], "model": "claude-sonnet-4-5-20250929", "role": "assistant", "stop_reason": null, "stop_sequence": null, "type": "message", "usage": {"cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "inference_geo": null, "input_tokens": 16, "output_tokens": 1, "server_tool_use": null, "service_tier": null}}, "type": "message_start"}\n\n',
+            'event: content_block_start\ndata: {"content_block": {"citations": null, "text": "", "type": "text"}, "index": 0, "type": "content_block_start"}\n\n',
+            'event: content_block_delta\ndata: {"delta": {"text": "The word", "type": "text_delta"}, "index": 0, "type": "content_block_delta"}\n\n',
+            'event: error\ndata: {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}\n\n',
+        ],
+    ],
 }
 
 
@@ -175,14 +185,19 @@ def simple_get(self):
             headers, status_code, response_body = value
             break
 
-    self.send_response(status_code)
-    if headers:
-        for k, v in headers.items():
-            self.send_header(k, v)
-    self.end_headers()
+    try:
+        self.send_response(status_code)
+        if headers:
+            for k, v in headers.items():
+                self.send_header(k, v)
+        self.end_headers()
 
-    if stream and status_code < 400 and isinstance(response_body, list):
-        for response_chunk in response_body:
-            self.wfile.write(response_chunk.encode("utf-8"))  # No need for JSON, already a string
-    else:
-        self.wfile.write(json.dumps(response_body).encode("utf-8"))
+        if stream and status_code < 400 and isinstance(response_body, list):
+            for response_chunk in response_body:
+                self.wfile.write(response_chunk.encode("utf-8"))  # No need for JSON, already a string
+        else:
+            self.wfile.write(json.dumps(response_body).encode("utf-8"))
+    except (BrokenPipeError, ConnectionResetError):
+        # The client closed the connection before reading the whole response, such as when it stops reading a stream
+        # early. The mock server has to carry on serving the tests that follow.
+        pass

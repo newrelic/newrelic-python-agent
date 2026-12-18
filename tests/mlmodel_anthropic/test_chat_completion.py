@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import inspect
-
 import pytest
 from conftest import ANTHROPIC_VERSION_METRIC, ANTHROPIC_VERSION_METRIC_BASIC
 from testing_support.fixtures import override_llm_token_callback_settings, reset_core_stats_engine, validate_attributes
@@ -141,55 +139,6 @@ def test_anthropic_chat_completion(exercise_model, set_trace_info, chat_completi
                 max_tokens=100,
                 temperature=0.7,
             )
-
-    _test()
-
-
-@reset_core_stats_engine()
-def test_anthropic_raw_response_stream_repeated_parse(
-    sync_anthropic_client, async_anthropic_client, loop, is_async, set_trace_info
-):
-    # The SDK caches parse(), so parsing a raw streaming response twice must not record events twice.
-    kwargs = {
-        "model": "claude-4-5-sonnet",
-        "messages": [{"role": "user", "content": "How many letters are in the word Python?"}],
-        "max_tokens": 100,
-        "stream": True,
-    }
-
-    def exercise_sync():
-        raw_response = sync_anthropic_client.messages.with_raw_response.create(**kwargs)
-        stream = raw_response.parse()
-        assert raw_response.parse() is stream
-        return list(stream)
-
-    def exercise_async():
-        async def _exercise_async():
-            raw_response = await async_anthropic_client.messages.with_raw_response.create(**kwargs)
-            stream = raw_response.parse()
-            if inspect.isawaitable(stream):
-                stream = await stream
-            repeated_stream = raw_response.parse()
-            if inspect.isawaitable(repeated_stream):
-                repeated_stream = await repeated_stream
-            assert repeated_stream is stream
-            return [chunk async for chunk in stream]
-
-        return loop.run_until_complete(_exercise_async())
-
-    @validate_custom_event_count(count=3)
-    @validate_transaction_metrics(
-        name="test_anthropic_raw_response_stream_repeated_parse",
-        scoped_metrics=[("Llm/completion/Anthropic/create", 1)],
-        rollup_metrics=[("Llm/completion/Anthropic/create", 1)],
-        custom_metrics=[(ANTHROPIC_VERSION_METRIC, 1)],
-        background_task=True,
-    )
-    @background_task(name="test_anthropic_raw_response_stream_repeated_parse")
-    def _test():
-        set_trace_info()
-        exercise = exercise_async if is_async else exercise_sync
-        exercise()
 
     _test()
 

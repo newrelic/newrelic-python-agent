@@ -22,30 +22,6 @@ from newrelic.network.addresses import proxy_details
 settings = global_settings()
 
 
-@pytest.fixture
-def meter_provider_new_settings(meter_provider):
-    nr_reader = None
-
-    def _new_meter_reader(new_settings):
-        nonlocal nr_reader
-
-        @override_generic_settings(settings, new_settings)
-        def _meter_reader():
-            _, nr_reader = meter_provider_resource_and_reader_generator(settings)
-            return nr_reader
-
-        nr_reader = _meter_reader()
-        meter_provider.add_metric_reader(nr_reader)
-        meter_provider._metric_readers = [*list(meter_provider._metric_readers), nr_reader]
-        return nr_reader
-
-    yield _new_meter_reader
-
-    if nr_reader is not None:
-        meter_provider.remove_metric_reader(nr_reader)
-        meter_provider._metric_readers.remove(nr_reader)
-
-
 def test_meter_provider_creator_without_proxy(meter_provider):
     metric_reader = list(meter_provider._metric_readers)[0]
     session = metric_reader._exporter._client._transport._session
@@ -63,7 +39,7 @@ def test_meter_provider_creator_without_proxy(meter_provider):
         "proxy_pass": "pass",
     },
 )
-def test_meter_provider_creator_with_proxy(meter_provider_new_settings):
+def test_meter_provider_creator_with_proxy(meter_reader_new_settings):
 
     proxy_settings = {
         "proxy_scheme": "http",
@@ -73,7 +49,7 @@ def test_meter_provider_creator_with_proxy(meter_provider_new_settings):
         "proxy_pass": "pass",
     }
 
-    meter_reader_with_proxy = meter_provider_new_settings(proxy_settings)
+    meter_reader_with_proxy = meter_reader_new_settings(proxy_settings)
 
     assert meter_reader_with_proxy._exporter._client._transport._session.proxies == proxy_details(
         settings.proxy_scheme, settings.proxy_host, settings.proxy_port, settings.proxy_user, settings.proxy_pass
@@ -92,7 +68,7 @@ def test_meter_provider_creator_with_proxy(meter_provider_new_settings):
     ],
 )
 def test_meter_exporter_interval_and_timeout(
-    meter_provider_new_settings,
+    meter_reader_new_settings,
     opentelemetry_metrics_export_interval,
     opentelemetry_metrics_export_timeout,
     expected_interval,
@@ -103,7 +79,7 @@ def test_meter_exporter_interval_and_timeout(
         "opentelemetry.metrics.export_interval": opentelemetry_metrics_export_interval,
         "opentelemetry.metrics.export_timeout": opentelemetry_metrics_export_timeout,
     }
-    metric_reader = meter_provider_new_settings(new_settings)
+    metric_reader = meter_reader_new_settings(new_settings)
 
     assert metric_reader._export_interval_millis == expected_interval
     assert metric_reader._export_timeout_millis == expected_timeout

@@ -13,6 +13,9 @@
 # limitations under the License.
 
 
+import logging
+
+import opentelemetry.metrics as otel_metrics
 import pytest
 from opentelemetry.sdk.metrics import MeterProvider
 
@@ -37,10 +40,6 @@ def _clear_agent_meter_provider():
 
 
 def test_get_meter_without_provider_from_user_code_warns(monkeypatch, caplog):
-    import logging
-
-    import opentelemetry.metrics as otel_metrics
-
     monkeypatch.setattr(otel_metrics, "set_meter_provider", lambda provider: None)
     application, previous = _clear_agent_meter_provider()
     wrapped, calls = _recorder("meter")
@@ -55,10 +54,6 @@ def test_get_meter_without_provider_from_user_code_warns(monkeypatch, caplog):
 
 
 def test_get_meter_without_provider_from_otel_instrumentation_does_not_warn(monkeypatch, caplog):
-    import logging
-
-    import opentelemetry.metrics as otel_metrics
-
     monkeypatch.setattr(otel_metrics, "set_meter_provider", lambda provider: None)
     application, previous = _clear_agent_meter_provider()
     wrapped, calls = _recorder("meter")

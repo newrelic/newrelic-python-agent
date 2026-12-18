@@ -15,9 +15,17 @@
 import pytest
 from opentelemetry import metrics, propagate, trace
 from opentelemetry.sdk.metrics import MeterProvider
-from testing_support.fixtures import audit_log, collector_agent_registration_fixture, collector_available_fixture
+from testing_support.fixtures import (
+    audit_log,
+    collector_agent_registration_fixture,
+    collector_available_fixture,
+    override_generic_settings,
+)
 
-from newrelic.api.opentelemetry import opentelemetry_context_propagator
+from newrelic.api.opentelemetry import meter_provider_resource_and_reader_generator, opentelemetry_context_propagator
+from newrelic.core.config import global_settings
+
+settings = global_settings()
 
 _default_settings = {
     "package_reporting.enabled": False,  # Turn off package reporting for testing as it causes slow downs.
@@ -48,3 +56,30 @@ def meter_provider():
     metrics.set_meter_provider(provider)
 
     return provider
+
+
+@pytest.fixture
+def meter_reader_new_settings(meter_provider):
+    """
+    Fixture to append a new meter reader with the given settings.
+    """
+    nr_reader = None
+
+    def _new_meter_reader(new_settings):
+        nonlocal nr_reader
+
+        @override_generic_settings(settings, new_settings)
+        def _meter_reader():
+            _, nr_reader = meter_provider_resource_and_reader_generator(settings)
+            return nr_reader
+
+        nr_reader = _meter_reader()
+        meter_provider.add_metric_reader(nr_reader)
+        meter_provider._metric_readers = [*list(meter_provider._metric_readers), nr_reader]
+        return nr_reader
+
+    yield _new_meter_reader
+
+    if nr_reader is not None:
+        meter_provider.remove_metric_reader(nr_reader)
+        meter_provider._metric_readers.remove(nr_reader)

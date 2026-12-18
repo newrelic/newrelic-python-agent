@@ -845,33 +845,35 @@ class Tracer(otel_api_trace.Tracer):
         # If remote_parent, transaction must be created, regardless of kind type
         # Make sure we transfer DT headers when we are here, if DT is enabled
         if parent_span_context and parent_span_context.is_remote and not self.exclude_tracer:
+            # If a transaction is already active, do not attempt to create
+            # another one.  Entering a second transaction would log a
+            # spurious trace cache error.  Instead, reuse the existing
+            # transaction and (except for consumers) create an NR trace
+            # under it.
             if kind in (otel_api_trace.SpanKind.SERVER, otel_api_trace.SpanKind.CLIENT):
-                transaction = self._create_web_transaction(nr_headers)
-                transaction.__enter__()
-                # If a transaction was already active, we want to create
-                # an NR trace under the existing transaction.  Otherwise,
-                # do not create a new NR trace, aside from the transaction's
-                # root span.
-                if transaction.enabled:
-                    create_nr_trace = False
+                if not transaction:
+                    transaction = self._create_web_transaction(nr_headers)
+                    transaction.__enter__()
+                    # Do not create a new NR trace aside from the
+                    # transaction's root span.
+                    if transaction.enabled:
+                        create_nr_trace = False
             elif kind in (otel_api_trace.SpanKind.PRODUCER, otel_api_trace.SpanKind.INTERNAL):
-                transaction = BackgroundTask(self.nr_application, name=self.name)
-                transaction.__enter__()
-                # If a transaction was already active, we want to create
-                # an NR trace under the existing transaction.  Otherwise,
-                # do not create a new NR trace, aside from the transaction's
-                # root span.
-                if transaction.enabled:
-                    create_nr_trace = False
+                if not transaction:
+                    transaction = BackgroundTask(self.nr_application, name=self.name)
+                    transaction.__enter__()
+                    if transaction.enabled:
+                        create_nr_trace = False
             elif kind == otel_api_trace.SpanKind.CONSUMER:
-                transaction = MessageTransaction(
-                    library=self.instrumentation_library,
-                    destination_type="Exchange",
-                    destination_name=self.name,
-                    application=self.nr_application,
-                    headers=nr_headers,
-                )
-                transaction.__enter__()
+                if not transaction:
+                    transaction = MessageTransaction(
+                        library=self.instrumentation_library,
+                        destination_type="Exchange",
+                        destination_name=self.name,
+                        application=self.nr_application,
+                        headers=nr_headers,
+                    )
+                    transaction.__enter__()
                 # In the case of a Kafka consumer span, we do not want to create
                 # a trace regardless of whether a transaction already existed.
                 # This scenario should either create a transaction or use
@@ -879,10 +881,8 @@ class Tracer(otel_api_trace.Tracer):
                 create_nr_trace = False
 
             if not transaction.enabled:
-                # We will reach this if there already was a transaction
-                # active.  The attempt at creating a transaction will
-                # create one where transaction.enabled == False, so
-                # we do not want to pass an inactive transaction along.
+                # The attempt at creating a transaction can still produce a
+                # disabled transaction, so do not pass it along.
                 transaction = current_transaction()
 
         # If not parent_span_context or not parent_span_context.is_remote

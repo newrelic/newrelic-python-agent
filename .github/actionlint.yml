@@ -17,3 +17,7 @@ paths:
     ignore:
       - reusable workflow call "\$/.+" at "uses" is not following the format
       - specifying action "\$/.+" in invalid format because ref is missing
+  # actionlint can't see environment secrets, and when on.workflow_call.secrets exists it treats that block as the complete list.
+  .github/workflows/agent-metadata.yml:
+    ignore:
+      - property "fc_sys_id_(client_id|pr_key)" is not defined in object type

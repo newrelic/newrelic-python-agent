@@ -332,3 +332,5 @@ jobs:
     uses: $/.github/workflows/agent-metadata.yml
     with:
       version: ${{ github.ref_name }}
+    secrets:
+      AGENT_METADATA_ACTION_LICENSE_KEY: ${{ secrets.AGENT_METADATA_ACTION_LICENSE_KEY }}

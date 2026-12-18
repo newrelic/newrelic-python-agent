@@ -64,10 +64,8 @@ on:
         default: true
         type: boolean
     secrets:
-      FC_SYS_ID_CLIENT_ID:
-        required: false
-      FC_SYS_ID_PR_KEY:
-        required: false
+      # FC_SYS_ID_CLIENT_ID and FC_SYS_ID_PR_KEY come from the agent-metadata environment. Do not declare them
+      # here, as a declared secret the caller doesn't pass resolves to an empty string and shadows the environment secret.
       AGENT_METADATA_ACTION_LICENSE_KEY:
         required: false
 

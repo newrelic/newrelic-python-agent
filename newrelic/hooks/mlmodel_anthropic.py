@@ -155,35 +155,42 @@ def wrap_messages_create_sync(wrapped, instance, args, kwargs):
         )
         raise
 
-    # Streaming path: return_val is Stream[RawMessageStreamEvent]
+    # Streaming path: return_val is Stream[RawMessageStreamEvent], or a raw response when called
+    # through with_raw_response, in which case the stream is only available from its parse() method.
     if kwargs.get("stream"):
         try:
             streaming_events = []
-            proxied = NRMessageStreamProxy(
-                return_val,
-                on_stream_chunk=_handle_stream_chunk(
-                    streaming_events=streaming_events, request_timestamp=request_timestamp
-                ),
-                on_stop_iteration=_handle_streaming_create_success(
-                    linking_metadata=linking_metadata,
-                    completion_id=completion_id,
-                    kwargs=kwargs,
-                    ft=ft,
-                    streaming_events=streaming_events,
-                    request_timestamp=request_timestamp,
-                    transaction=transaction,
-                ),
-                on_error=_handle_streaming_create_error(
-                    linking_metadata=linking_metadata,
-                    completion_id=completion_id,
-                    kwargs=kwargs,
-                    ft=ft,
-                    request_timestamp=request_timestamp,
-                ),
-            )
-            proxied._nr_ft = ft
-            proxied._nr_metadata = linking_metadata
-            return proxied
+
+            def proxy_stream(stream):
+                proxied = NRMessageStreamProxy(
+                    stream,
+                    on_stream_chunk=_handle_stream_chunk(
+                        streaming_events=streaming_events, request_timestamp=request_timestamp
+                    ),
+                    on_stop_iteration=_handle_streaming_create_success(
+                        linking_metadata=linking_metadata,
+                        completion_id=completion_id,
+                        kwargs=kwargs,
+                        ft=ft,
+                        streaming_events=streaming_events,
+                        request_timestamp=request_timestamp,
+                        transaction=transaction,
+                    ),
+                    on_error=_handle_streaming_create_error(
+                        linking_metadata=linking_metadata,
+                        completion_id=completion_id,
+                        kwargs=kwargs,
+                        ft=ft,
+                        request_timestamp=request_timestamp,
+                    ),
+                )
+                proxied._nr_ft = ft
+                proxied._nr_metadata = linking_metadata
+                return proxied
+
+            if hasattr(return_val, "parse"):
+                return NRRawResponseProxy(return_val, proxy_stream)
+            return proxy_stream(return_val)
         except Exception:
             ft.__exit__(*sys.exc_info())
             return return_val
@@ -243,35 +250,42 @@ async def wrap_messages_create_async(wrapped, instance, args, kwargs):
         )
         raise
 
-    # Streaming path: return_val is AsyncStream[RawMessageStreamEvent]
+    # Streaming path: return_val is AsyncStream[RawMessageStreamEvent], or a raw response when called
+    # through with_raw_response, in which case the stream is only available from its parse() method.
     if kwargs.get("stream"):
         try:
             streaming_events = []
-            proxied = NRAsyncMessageStreamProxy(
-                return_val,
-                on_stream_chunk=_handle_stream_chunk(
-                    streaming_events=streaming_events, request_timestamp=request_timestamp
-                ),
-                on_stop_iteration=_handle_streaming_create_success(
-                    linking_metadata=linking_metadata,
-                    completion_id=completion_id,
-                    kwargs=kwargs,
-                    ft=ft,
-                    streaming_events=streaming_events,
-                    request_timestamp=request_timestamp,
-                    transaction=transaction,
-                ),
-                on_error=_handle_streaming_create_error(
-                    linking_metadata=linking_metadata,
-                    completion_id=completion_id,
-                    kwargs=kwargs,
-                    ft=ft,
-                    request_timestamp=request_timestamp,
-                ),
-            )
-            proxied._nr_ft = ft
-            proxied._nr_metadata = linking_metadata
-            return proxied
+
+            def proxy_stream(stream):
+                proxied = NRAsyncMessageStreamProxy(
+                    stream,
+                    on_stream_chunk=_handle_stream_chunk(
+                        streaming_events=streaming_events, request_timestamp=request_timestamp
+                    ),
+                    on_stop_iteration=_handle_streaming_create_success(
+                        linking_metadata=linking_metadata,
+                        completion_id=completion_id,
+                        kwargs=kwargs,
+                        ft=ft,
+                        streaming_events=streaming_events,
+                        request_timestamp=request_timestamp,
+                        transaction=transaction,
+                    ),
+                    on_error=_handle_streaming_create_error(
+                        linking_metadata=linking_metadata,
+                        completion_id=completion_id,
+                        kwargs=kwargs,
+                        ft=ft,
+                        request_timestamp=request_timestamp,
+                    ),
+                )
+                proxied._nr_ft = ft
+                proxied._nr_metadata = linking_metadata
+                return proxied
+
+            if hasattr(return_val, "parse"):
+                return NRRawResponseProxy(return_val, proxy_stream)
+            return proxy_stream(return_val)
         except Exception:
             ft.__exit__(*sys.exc_info())
             return return_val
@@ -747,6 +761,36 @@ class NRAsyncMessageStreamProxy(AsyncLLMStreamProxy):
             if not hasattr(self, "_nr_time_to_first_token") and hasattr(self, "_nr_request_timestamp"):
                 self._nr_time_to_first_token = int(1000.0 * time.time()) - self._nr_request_timestamp
             yield text
+
+
+class NRRawResponseProxy(ObjectProxy):
+    """Proxy for the raw response of with_raw_response.create(stream=True).
+
+    The caller gets the event stream from parse(), so parse() has to return it wrapped by proxy_stream.
+    """
+
+    def __init__(self, wrapped, proxy_stream):
+        super().__init__(wrapped)
+        self._nr_proxy_stream = proxy_stream
+        self._nr_stream = None
+        self._nr_proxied_stream = None
+
+    def parse(self, *args, **kwargs):
+        parsed = self.__wrapped__.parse(*args, **kwargs)
+        if inspect.isawaitable(parsed):
+            # AsyncAPIResponse.parse() is a coroutine
+            return self._wrap_parsed_async(parsed)
+        return self._wrap_parsed(parsed)
+
+    async def _wrap_parsed_async(self, parsed):
+        return self._wrap_parsed(await parsed)
+
+    def _wrap_parsed(self, stream):
+        # The SDK caches parse() results. Reuse the proxy for a repeated parse() so events are recorded only once.
+        if stream is not self._nr_stream:
+            self._nr_stream = stream
+            self._nr_proxied_stream = self._nr_proxy_stream(stream) if hasattr(stream, "__stream__") else stream
+        return self._nr_proxied_stream
 
 
 class NRMessageStreamManager(ObjectProxy):

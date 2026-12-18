@@ -15,9 +15,10 @@
 import copy
 
 import pytest
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 from testing_support.fixtures import dt_enabled, override_application_settings, override_generic_settings
 from testing_support.util import conditional_decorator
+from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
 from testing_support.validators.validate_span_events import validate_span_events
 from testing_support.validators.validate_transaction_count import validate_transaction_count
 from testing_support.validators.validate_transaction_metrics import validate_transaction_metrics
@@ -37,7 +38,7 @@ from newrelic.core.config import finalize_application_settings, global_settings,
         (False, False),  # Do not create transaction
     ],
 )
-def test_opentelemetry_bridge_enabled(enabled, traces_enabled):
+def test_opentelemetry_bridge_traces_enabled(enabled, traces_enabled):
     @override_application_settings({"opentelemetry.enabled": enabled, "opentelemetry.traces.enabled": traces_enabled})
     @dt_enabled
     @conditional_decorator(condition=(enabled and traces_enabled), decorator=validate_transaction_metrics(name="Bar"))
@@ -84,7 +85,7 @@ def test_opentelemetry_bridge_enabled(enabled, traces_enabled):
 # is explicitly included.  That scenario is tested by
 # using the `include` setting in the OpenTelemetry test
 # suites for frameworks that are supported both in New
-# Relic and OpenTelemetry.
+# Relic and OpenTelemetry. (e.g. hybridagent_flask tests)
 @pytest.mark.parametrize(
     "enabled,include,exclude,expected_foo_span_count,expected_bar_span_count",
     [
@@ -211,3 +212,33 @@ def test_gen_ai_untruncated_attributes_connect_response(connect_response_fields,
     assert "opentelemetry.untruncated_attributes" not in settings_dump
     # gen_ai is applied separately, so the generic overlay must not add it to the settings.
     assert not any(key.startswith("gen_ai") for key in settings_dump)
+
+
+@pytest.mark.parametrize(
+    "enabled,metrics_enabled,expected_metrics",
+    [
+        (
+            True,
+            True,
+            [("test_counter", 5, {}), ("test_counter", 4, {"attribute_key": "attribute_value"})],
+        ),  # Record metrics
+        (True, False, None),  # Do not send metrics
+        (False, True, None),  # Do not send metrics
+        (False, False, None),  # Do not send metrics
+    ],
+)
+def test_opentelemetry_bridge_metrics_enabled(enabled, metrics_enabled, expected_metrics, meter_reader_new_settings):
+    @validate_otel_dimensional_metrics(counter_expected=expected_metrics)
+    def _test():
+        meter_reader = meter_reader_new_settings(
+            {"opentelemetry.enabled": enabled, "opentelemetry.metrics.enabled": metrics_enabled}
+        )
+        meter_provider = metrics.get_meter_provider()
+        meter = meter_provider.get_meter("test_meter")
+
+        counter = meter.create_counter(name="test_counter", description="A test counter", unit="1")
+        counter.add(2)
+        counter.add(4, {"attribute_key": "attribute_value"})
+        counter.add(3)
+
+    _test()

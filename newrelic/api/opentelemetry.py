@@ -180,6 +180,9 @@ class Span(otel_api_trace.Span):
         self.set_status_on_exception = set_status_on_exception
         self.links = links or []
         self.create_nr_trace = create_nr_trace
+        # Only a span that started its transaction may end it.  Set by
+        # Tracer.start_span, which is what enters the transaction.
+        self._owns_transaction = False
 
         self.nr_parent = None
         current_nr_trace = current_trace()
@@ -668,8 +671,11 @@ class Span(otel_api_trace.Span):
             and isinstance(current_trace(), Sentinel)
         ):
             # We need to end the transaction, which will
-            # end the sentinel trace as well.
-            self.nr_transaction.__exit__(*error)
+            # end the sentinel trace as well.  If there is no usable
+            # transaction, or it belongs to someone else (e.g. an existing
+            # one that was reused), there is nothing for this span to end.
+            if self.nr_transaction and self._owns_transaction:
+                self.nr_transaction.__exit__(*error)
         else:
             # Just end the existing trace
             self.nr_trace.__exit__(*error)
@@ -722,6 +728,13 @@ class Tracer(otel_api_trace.Tracer):
         self.tracer_attributes = attributes or {}
         self.resource = resource
         self.exclude_tracer = False
+
+    def _client_trace_type(self):
+        if any(key.startswith("gen_ai.") for key in self.attributes):
+            return FunctionTrace
+        if self.attributes.get("http.url") or self.attributes.get("http.method"):
+            return ExternalTrace
+        return DatastoreTrace
 
     def _create_web_transaction(self, nr_headers=None):
         if "nr.wsgi.environ" in self.attributes:
@@ -786,6 +799,7 @@ class Tracer(otel_api_trace.Tracer):
     ):
         nr_trace_type = FunctionTrace
         transaction = current_transaction()
+        created_transaction = False
         self.nr_application = application_instance()
         self.attributes = {
             **(attributes or {}),
@@ -808,6 +822,8 @@ class Tracer(otel_api_trace.Tracer):
         if self.settings and not self.settings.opentelemetry.enabled:
             return otel_api_trace.INVALID_SPAN
 
+        # The Tracer is shared across spans, so do not carry over a previous span's exclusion.
+        self.exclude_tracer = False
         if self.settings and (
             not self.settings.opentelemetry.traces.enabled
             or (self.instrumentation_library in self.settings.opentelemetry.traces.exclude)
@@ -845,27 +861,20 @@ class Tracer(otel_api_trace.Tracer):
         # If remote_parent, transaction must be created, regardless of kind type
         # Make sure we transfer DT headers when we are here, if DT is enabled
         if parent_span_context and parent_span_context.is_remote and not self.exclude_tracer:
-            # If a transaction is already active, do not attempt to create
-            # another one.  Entering a second transaction would log a
-            # spurious trace cache error.  Instead, reuse the existing
+            # If a transaction is already in the trace cache, do not attempt
+            # to create another one.  Entering a second transaction would log
+            # a spurious trace cache error.  Instead, reuse the existing
             # transaction and (except for consumers) create an NR trace
-            # under it.
-            if kind in (otel_api_trace.SpanKind.SERVER, otel_api_trace.SpanKind.CLIENT):
-                if not transaction:
+            # under it.  Stopped or ignored transactions are hidden by
+            # current_transaction() but still occupy the trace cache, so they
+            # must be checked with active_only=False.
+            transaction_in_cache = current_transaction(active_only=False)
+            reusing_transaction = bool(transaction)
+
+            if not transaction_in_cache:
+                if kind in (otel_api_trace.SpanKind.SERVER, otel_api_trace.SpanKind.CLIENT):
                     transaction = self._create_web_transaction(nr_headers)
-                    transaction.__enter__()
-                    # Do not create a new NR trace aside from the
-                    # transaction's root span.
-                    if transaction.enabled:
-                        create_nr_trace = False
-            elif kind in (otel_api_trace.SpanKind.PRODUCER, otel_api_trace.SpanKind.INTERNAL):
-                if not transaction:
-                    transaction = BackgroundTask(self.nr_application, name=self.name)
-                    transaction.__enter__()
-                    if transaction.enabled:
-                        create_nr_trace = False
-            elif kind == otel_api_trace.SpanKind.CONSUMER:
-                if not transaction:
+                elif kind == otel_api_trace.SpanKind.CONSUMER:
                     transaction = MessageTransaction(
                         library=self.instrumentation_library,
                         destination_type="Exchange",
@@ -873,17 +882,36 @@ class Tracer(otel_api_trace.Tracer):
                         application=self.nr_application,
                         headers=nr_headers,
                     )
-                    transaction.__enter__()
+                else:
+                    transaction = BackgroundTask(self.nr_application, name=self.name)
+                transaction.__enter__()
+                created_transaction = True
+
+                if transaction.enabled:
+                    # Do not create a new NR trace aside from the
+                    # transaction's root span.
+                    create_nr_trace = False
+                else:
+                    # Entering the transaction can still produce a disabled
+                    # one, so do not pass it along.
+                    transaction = current_transaction()
+
+            if kind == otel_api_trace.SpanKind.CONSUMER:
                 # In the case of a Kafka consumer span, we do not want to create
                 # a trace regardless of whether a transaction already existed.
                 # This scenario should either create a transaction or use
                 # the existing transaction and add additional attributes to it.
                 create_nr_trace = False
 
-            if not transaction.enabled:
-                # The attempt at creating a transaction can still produce a
-                # disabled transaction, so do not pass it along.
-                transaction = current_transaction()
+            if reusing_transaction:
+                # The span kind still determines the trace type under the
+                # transaction we are reusing.  Inbound DT headers do not
+                # need handling here: NRTraceContextPropagator.extract
+                # already accepted them into the active transaction.
+                if kind == otel_api_trace.SpanKind.CLIENT:
+                    nr_trace_type = self._client_trace_type()
+                elif kind == otel_api_trace.SpanKind.PRODUCER:
+                    nr_trace_type = MessageTrace
 
         # If not parent_span_context or not parent_span_context.is_remote
         # To simplify calculation logic, we will use DeMorgan's Theorem:
@@ -901,6 +929,7 @@ class Tracer(otel_api_trace.Tracer):
                         f"{parent_span_trace_id:x}" if parent_span_trace_id else transaction.trace_id
                     )
                     transaction.__enter__()
+                    created_transaction = True
                     create_nr_trace = False
             elif kind == otel_api_trace.SpanKind.INTERNAL:
                 if transaction:
@@ -909,12 +938,7 @@ class Tracer(otel_api_trace.Tracer):
                     return otel_api_trace.INVALID_SPAN
             elif kind == otel_api_trace.SpanKind.CLIENT:
                 if transaction:
-                    if any(key.startswith("gen_ai.") for key in self.attributes):
-                        nr_trace_type = FunctionTrace
-                    elif self.attributes.get("http.url") or self.attributes.get("http.method"):
-                        nr_trace_type = ExternalTrace
-                    else:
-                        nr_trace_type = DatastoreTrace
+                    nr_trace_type = self._client_trace_type()
                 else:
                     return otel_api_trace.INVALID_SPAN
             elif kind == otel_api_trace.SpanKind.CONSUMER:
@@ -941,6 +965,7 @@ class Tracer(otel_api_trace.Tracer):
                         headers=nr_headers,
                     )
                     transaction.__enter__()
+                    created_transaction = True
                     # In the case of a Kafka consumer span, we do not want to create
                     # a trace regardless of whether a transaction already existed.
                     # This scenario should either create a transaction or use
@@ -975,6 +1000,7 @@ class Tracer(otel_api_trace.Tracer):
             create_nr_trace=create_nr_trace,
             links=links,
         )
+        span._owns_transaction = created_transaction
 
         # Remove the tracer._create_consumer_trace flag since
         # the span is created now.

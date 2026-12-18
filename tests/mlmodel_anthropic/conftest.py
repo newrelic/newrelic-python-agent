@@ -151,6 +151,7 @@ def is_async(request):
         # ==== Simple interfaces ====
         "create",  # Messages.create()
         "create.with_raw_response",  # Messages.with_raw_response.create()
+        "create.with_raw_response.stream",  # Messages.with_raw_response.create(stream=True).parse()
         "stream",  # Messages.stream()
         # ==== Alternative create() interfaces with streaming ====
         "create.stream",  # Messages.create(stream=True)
@@ -188,6 +189,10 @@ def exercise_model(loop, sync_anthropic_client, async_anthropic_client, is_async
         elif interaction_method == "create.with_raw_response":
             raw_response = sync_anthropic_client.messages.with_raw_response.create(*args, **kwargs)
             return raw_response.parse()
+        elif interaction_method == "create.with_raw_response.stream":
+            raw_response = sync_anthropic_client.messages.with_raw_response.create(*args, stream=True, **kwargs)
+            with raw_response.parse() as stream:
+                return list(stream)
         elif interaction_method == "stream":
             with sync_anthropic_client.messages.stream(*args, **kwargs) as stream:
                 return list(stream)
@@ -229,6 +234,15 @@ def exercise_model(loop, sync_anthropic_client, async_anthropic_client, is_async
                 if inspect.isawaitable(response):
                     response = await response
                 return response
+            elif interaction_method == "create.with_raw_response.stream":
+                raw_response = await async_anthropic_client.messages.with_raw_response.create(
+                    *args, stream=True, **kwargs
+                )
+                stream = raw_response.parse()
+                if inspect.isawaitable(stream):
+                    stream = await stream
+                async with stream:
+                    return [chunk async for chunk in stream]
             elif interaction_method == "stream":
                 async with async_anthropic_client.messages.stream(*args, **kwargs) as stream:
                     return [event async for event in stream]

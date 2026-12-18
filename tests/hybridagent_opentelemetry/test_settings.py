@@ -217,7 +217,11 @@ def test_gen_ai_untruncated_attributes_connect_response(connect_response_fields,
 @pytest.mark.parametrize(
     "enabled,metrics_enabled,expected_metrics",
     [
-        (True, True, [("test_counter", 5, {}), ("test_counter", 4, {"attribute_key": "attribute_value"})]),  # Record metrics
+        (
+            True,
+            True,
+            [("test_counter", 5, {}), ("test_counter", 4, {"attribute_key": "attribute_value"})],
+        ),  # Record metrics
         (True, False, None),  # Do not send metrics
         (False, True, None),  # Do not send metrics
         (False, False, None),  # Do not send metrics
@@ -227,10 +231,7 @@ def test_opentelemetry_bridge_metrics_enabled(enabled, metrics_enabled, expected
     @validate_otel_dimensional_metrics(counter_expected=expected_metrics)
     def _test():
         meter_reader = meter_reader_new_settings(
-            {
-                "opentelemetry.enabled": enabled,
-                "opentelemetry.metrics.enabled": metrics_enabled,
-            }
+            {"opentelemetry.enabled": enabled, "opentelemetry.metrics.enabled": metrics_enabled}
         )
         meter_provider = metrics.get_meter_provider()
         meter = meter_provider.get_meter("test_meter")

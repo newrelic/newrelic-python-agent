@@ -39,7 +39,7 @@ workflows:
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'aws-actions/configure-aws-credentials@v6.3.2'
-        - 'pypa/cibuildwheel@v4.3.5'
+        - 'pypa/cibuildwheel@v4.4.0'
         - 'pypa/gh-action-pypi-publish@v1.14.3'
         - 'step-security/harden-runner@v2.24.0'
     '.github/workflows/draft-release.yml':
@@ -60,7 +60,7 @@ workflows:
     '.github/workflows/trivy.yml':
         - 'actions/checkout@v7.0.1'
         - 'aquasecurity/trivy-action@v0.36.0'
-        - 'github/codeql-action@v4.39.5'
+        - 'github/codeql-action@v4.39.7'
         - 'step-security/harden-runner@v2.24.0'
     '.github/workflows/validate-release-metadata.yml':
         - 'actions/checkout@v7.0.1'
@@ -115,9 +115,9 @@ dependencies:
         commit: 'sha1-b7ad1dad31e06c5925ef5d2fc7ad053ef454303e'
         owner_id: 44036562
         repo_id: 192624594
-    'actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97':
-        ref: 'v7.0.0'
-        commit: 'sha1-5fda3b95a4ea91299a34e894583c3862153e4b97'
+    'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0':
+        ref: 'v7.1.0'
+        commit: 'sha1-6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
         owner_id: 44036562
         repo_id: 192625525
     'actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405':
@@ -193,9 +193,9 @@ dependencies:
         commit: 'sha1-f87e5991a6d7451dcb8d9637bfbc97413f497069'
         owner_id: 5429470
         repo_id: 288485773
-    'github/codeql-action@v4.39.5':
-        ref: 'v4.39.5'
-        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
+    'github/codeql-action@v4.39.7':
+        ref: 'v4.39.7'
+        commit: 'sha1-536ab0cf61cdc964bbc218ac93b5274e7c297b2c'
         owner_id: 9919
         repo_id: 259445878
     'newrelic/agent-metadata-action@v1.7.2':
@@ -211,13 +211,13 @@ dependencies:
         commit: 'sha1-f2fe8c1cba37091848df3e524066c8c23ef353ed'
         owner_id: 89921661
         repo_id: 304830226
-    'pypa/cibuildwheel@v4.3.5':
-        ref: 'v4.3.5'
-        commit: 'sha1-f9b966cfadf4109556cadc5bb39ddb72d0ce664e'
+    'pypa/cibuildwheel@v4.4.0':
+        ref: 'v4.4.0'
+        commit: 'sha1-c00fd09edf27d24e38c7ca523f71e198115bee93'
         owner_id: 647025
         repo_id: 85508223
         uses:
-            - 'actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97'
+            - 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
     'pypa/gh-action-pypi-publish@v1.14.3':
         ref: 'v1.14.3'
         commit: 'sha1-7245906fb61fa33a13554f9d5fb856fe61758086'

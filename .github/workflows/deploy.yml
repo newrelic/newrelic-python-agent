@@ -77,7 +77,7 @@ jobs:
           fetch-depth: 0
 
       - name: Build Wheels
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
           CIBW_ENVIRONMENT_PASS_LINUX: SOURCE_DATE_EPOCH
@@ -126,7 +126,7 @@ jobs:
           fetch-depth: 0
 
       - name: Build Wheels
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           SOURCE_DATE_EPOCH: ${{ needs.validate.outputs.source_date_epoch }}
           # MSVC reads extra flags from these env vars. /Brepro replaces the

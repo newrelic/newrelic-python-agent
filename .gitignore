@@ -13,6 +13,9 @@ megalinter-reports/
 # LLM Cache Files
 .tiktoken_cache
 
+# Generated test certificates
+*.pem
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

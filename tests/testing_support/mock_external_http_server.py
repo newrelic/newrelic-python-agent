@@ -16,8 +16,10 @@ import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from testing_support.certs import CERT_PATH
+import testing_support.certs as testing_certs
 from testing_support.util import get_open_port as _get_open_port
+
+CERT_PATH = testing_certs.where()
 
 # This defines an external server test apps can make requests to (instead of
 # www.google.com for example). This provides 3 features:

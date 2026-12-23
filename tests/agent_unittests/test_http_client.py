@@ -21,7 +21,7 @@ import zlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from testing_support.certs import CERT_PATH
+import testing_support.certs as testing_certs
 from testing_support.mock_external_http_server import MockExternalHTTPServer
 
 from newrelic.common import certs
@@ -38,6 +38,8 @@ from newrelic.core.internal_metrics import InternalTraceContext
 from newrelic.core.stats_engine import CustomMetrics
 from newrelic.network.exceptions import NetworkInterfaceException
 from newrelic.packages.urllib3.util import Url
+
+CERT_PATH = testing_certs.where()
 
 CERT_BUNDLE_METRIC = "Supportability/Python/Certificate/BundleRequired"
 

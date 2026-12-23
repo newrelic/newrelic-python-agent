@@ -18,7 +18,7 @@ import time
 
 import niquests
 import pytest
-from testing_support.certs import CERT_PATH
+import testing_support.certs as testing_certs
 from testing_support.fixtures import (
     override_application_settings,
     raise_background_exceptions,
@@ -33,6 +33,8 @@ from testing_support.validators.validate_transaction_metrics import validate_tra
 from newrelic.api.transaction import ignore_transaction
 from newrelic.common.object_names import callable_name
 from newrelic.common.package_version_utils import get_package_version, get_package_version_tuple
+
+CERT_PATH = testing_certs.where()
 
 HYPERCORN_VERSION = get_package_version_tuple("hypercorn")
 asgi_2_unsupported = HYPERCORN_VERSION >= (0, 14, 1)

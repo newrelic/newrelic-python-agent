@@ -39,7 +39,7 @@ from newrelic.network.exceptions import (
 
 # Global constants used in tests
 APP_NAME = "test_app"
-TESTING_CERTS = str(testing_certs.CERT_PATH)
+TESTING_CERTS = str(testing_certs.where())
 IP_ADDRESS = AWS = AZURE = ECS = GCP = PCF = BOOT_ID = DOCKER = KUBERNETES = AZUREFUNCTION = AZUREAPPSERVICE = None
 BROWSER_MONITORING_DEBUG = "debug"
 BROWSER_MONITORING_LOADER = "loader"

@@ -18,7 +18,7 @@ import threading
 import daphne.server
 import niquests
 import pytest
-from testing_support.certs import CERT_PATH
+import testing_support.certs as testing_certs
 from testing_support.fixtures import (
     override_application_settings,
     raise_background_exceptions,
@@ -32,6 +32,8 @@ from testing_support.validators.validate_transaction_metrics import validate_tra
 
 from newrelic.common.object_names import callable_name
 from newrelic.common.package_version_utils import get_package_version, get_package_version_tuple
+
+CERT_PATH = testing_certs.where()
 
 DAPHNE_VERSION = get_package_version_tuple("daphne")
 skip_asgi_3_unsupported = pytest.mark.skipif(DAPHNE_VERSION < (3, 0), reason="ASGI3 unsupported")

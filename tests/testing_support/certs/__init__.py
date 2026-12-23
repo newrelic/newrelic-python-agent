@@ -12,14 +12,42 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import shutil
 import ssl
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from newrelic.common.object_wrapper import function_wrapper
 
-CERT_PATH = Path(__file__).parent / "cert.pem"
+_CERT_PATH = Path(__file__).parent / "cert.pem"
+
+
+def _generate_testing_cert():
+    if _CERT_PATH.exists():
+        return
+
+    openssl = shutil.which("openssl")
+    if not openssl:
+        raise RuntimeError("The openssl executable is required to generate the testing certificate.")
+
+    subprocess.run(
+        [
+            openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", str(_CERT_PATH), "-out", str(_CERT_PATH),
+            "-subj", "/CN=localhost", "-days", "3650",
+            "-addext", "subjectAltName = DNS:localhost,IP:127.0.0.1",
+        ],
+        check=True,
+        capture_output=True,
+    )  # fmt: skip
+
+
+def where():
+    """Return the path to the testing cert, generating it first if needed (like certifi.where())."""
+    _generate_testing_cert()
+    return _CERT_PATH
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -28,7 +56,7 @@ def patch_default_https_context():
     @function_wrapper
     def wrap_create_default_https_context(wrapped, instance, args, kwargs):
         context = wrapped(*args, **kwargs)
-        context.load_verify_locations(cafile=CERT_PATH)
+        context.load_verify_locations(cafile=where())
         return context
 
     original = ssl._create_default_https_context

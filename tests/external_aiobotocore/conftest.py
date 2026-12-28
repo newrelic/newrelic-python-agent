@@ -20,6 +20,7 @@ import threading
 import moto.server
 import pytest
 import werkzeug.serving
+from external_botocore._mock_external_bedrock_agentcore_server_harness import MockExternalBedrockAgentCoreHarnessServer
 from external_botocore._mock_external_bedrock_server_converse import MockExternalBedrockConverseServer
 from external_botocore._mock_external_bedrock_server_invoke_model import MockExternalBedrockServer
 from testing_support.fixture.event_loop import event_loop as loop
@@ -214,6 +215,34 @@ def bedrock_converse_server(loop):
                 aws_secret_access_key="NOT-A-REAL-SECRET",
             ).__aenter__()
         )
+
+        yield client
+
+        loop.run_until_complete(client.__aexit__(None, None, None))
+
+
+@pytest.fixture(scope="session")
+def bedrock_agentcore_server(loop):
+    """
+    This fixture creates a mocked Bedrock AgentCore backend for InvokeHarness. It is the async counterpart of the
+    bedrock_agentcore_server fixture in external_botocore/conftest.py, which documents why the backend is always mocked.
+    """
+    import aiobotocore.session
+
+    with MockExternalBedrockAgentCoreHarnessServer() as server:
+        session = aiobotocore.session.get_session()
+        client = loop.run_until_complete(
+            session.create_client(
+                "bedrock-agentcore",
+                "us-east-1",
+                endpoint_url=f"http://localhost:{server.port}",
+                aws_access_key_id="NOT-A-REAL-SECRET",
+                aws_secret_access_key="NOT-A-REAL-SECRET",
+            ).__aenter__()
+        )
+        if not hasattr(client, "invoke_harness"):
+            loop.run_until_complete(client.__aexit__(None, None, None))
+            pytest.skip(reason="Bedrock AgentCore InvokeHarness not available.")
 
         yield client
 

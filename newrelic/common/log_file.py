@@ -21,6 +21,7 @@ to fallback to using stdout or stderr.
 """
 
 import logging
+import os
 import sys
 import threading
 import warnings
@@ -67,7 +68,7 @@ def _initialize_stderr_logging(log_level):
 
 
 def _initialize_file_logging(log_file, log_level):
-    handler = logging.FileHandler(log_file)
+    handler = _NewRelicLogFileHandler(log_file)
 
     formatter = logging.Formatter(_LOG_FORMAT)
     handler.setFormatter(formatter)
@@ -123,3 +124,60 @@ _urllib3_logger.addFilter(Urllib3ConnectionFilter())
 
 # Also ignore any urllib3 warning messages
 warnings.filterwarnings("ignore", module=r"newrelic\.packages\.urllib3")
+
+
+_NewRelicLogFileHandler = logging.FileHandler
+
+if sys.platform == "win32":
+    # Configure atomic file appending on Windows
+    try:
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        # The CRT emulates O_APPEND as seek-then-write, which races across processes.
+        # A handle with FILE_APPEND_DATA but not FILE_WRITE_DATA makes the OS append
+        # each write atomically.
+        _FILE_APPEND_DATA = 0x0004
+        _FILE_SHARE_ALL = 0x0001 | 0x0002 | 0x0004  # READ | WRITE | DELETE
+        _OPEN_ALWAYS = 4
+        _FILE_ATTRIBUTE_NORMAL = 0x80
+        _INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+
+        # Private instance, so setting argtypes doesn't affect ctypes.windll.kernel32.
+        _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        _kernel32.CreateFileW.argtypes = (
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        )
+        _kernel32.CreateFileW.restype = wintypes.HANDLE
+        _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        _kernel32.CloseHandle.restype = wintypes.BOOL
+
+        def _append_opener(path, flags):
+            handle = _kernel32.CreateFileW(
+                path, _FILE_APPEND_DATA, _FILE_SHARE_ALL, None, _OPEN_ALWAYS, _FILE_ATTRIBUTE_NORMAL, None
+            )
+            if handle == _INVALID_HANDLE_VALUE:
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                # Binary mode stops the CRT from expanding "\n" to "\r\n" a second time.
+                return msvcrt.open_osfhandle(handle, os.O_BINARY)
+            except Exception:
+                _kernel32.CloseHandle(handle)
+                raise
+
+        class _WindowsAppendFileHandler(logging.FileHandler):
+            def _open(self):
+                return open(
+                    self.baseFilename, self.mode, encoding=self.encoding, errors=self.errors, opener=_append_opener
+                )
+
+        _NewRelicLogFileHandler = _WindowsAppendFileHandler
+    except Exception:
+        pass

@@ -16,7 +16,11 @@ import json
 import logging
 import sys
 import time
+import uuid
+from base64 import b64encode
+from collections.abc import Mapping
 from contextlib import contextmanager
+from dataclasses import asdict, is_dataclass, replace
 
 try:
     from opentelemetry import trace as otel_api_trace
@@ -44,6 +48,7 @@ from newrelic.api.message_transaction import MessageTransaction
 from newrelic.api.time_trace import add_custom_span_attribute, current_trace, notice_error
 from newrelic.api.transaction import Sentinel, current_transaction
 from newrelic.api.web_transaction import WebTransaction, WSGIWebTransaction
+from newrelic.common.opentelemetry_conflicting_metrics import NEW_RELIC_METRICS
 from newrelic.core.attribute import sanitize
 from newrelic.core.config import global_settings
 from newrelic.core.database_utils import (
@@ -53,6 +58,7 @@ from newrelic.core.database_utils import (
     get_database_operation_target_from_statement,
 )
 from newrelic.core.otlp_utils import create_resource
+from newrelic.network.addresses import proxy_details
 
 _logger = logging.getLogger(__name__)
 
@@ -103,6 +109,43 @@ except:
 # ----------------------------------------------
 # Custom OpenTelemetry Spans and Traces
 # ----------------------------------------------
+
+
+def span_kind_mapping(kind):
+    mapping = {
+        otel_api_trace.SpanKind.INTERNAL: "internal",
+        otel_api_trace.SpanKind.SERVER: "server",
+        otel_api_trace.SpanKind.CLIENT: "client",
+        otel_api_trace.SpanKind.PRODUCER: "producer",
+        otel_api_trace.SpanKind.CONSUMER: "consumer",
+    }
+    return mapping.get(kind, "internal")
+
+
+def _json_default(value):
+    # Check Mapping before dataclass: GenAI message types are Mapping dataclasses,
+    # and dict() keeps only the fields they have set, where asdict() adds the rest as None.
+    if isinstance(value, Mapping):
+        return dict(value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return asdict(value)
+    if isinstance(value, (bytes, bytearray)):
+        return b64encode(value).decode()
+    return str(value)
+
+
+def _serialize_attribute_value(key, value):
+    """Return a structured gen_ai.* attribute value as a JSON string.
+    Other values are returned unchanged."""
+    try:
+        if not key.startswith("gen_ai."):
+            return value
+        if isinstance(value, (Mapping, list, tuple)) or (is_dataclass(value) and not isinstance(value, type)):
+            return json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=_json_default)
+    except Exception:
+        # Fall back to the agent's usual str() conversion.
+        _logger.debug("Unable to serialize OpenTelemetry attribute %s as JSON.", key, exc_info=True)
+    return value
 
 
 class Span(otel_api_trace.Span):
@@ -220,6 +263,9 @@ class Span(otel_api_trace.Span):
 
         self.nr_trace.__enter__()
 
+        # Add span kind as a custom New Relic (user) span attribute
+        self.nr_trace.add_custom_attribute("span.kind", span_kind_mapping(self.kind))
+
         # Add Instrumentation Scope Attributes
         self.nr_trace._add_agent_attribute("otel.scope.name", self.attributes.get("library_name"))
         self.nr_trace._add_agent_attribute("otel.scope.version", self.attributes.get("library_version"))
@@ -265,7 +311,7 @@ class Span(otel_api_trace.Span):
         # multiple times.
         for key, value in opentelemetry_attributes.items():
             if key not in self.nr_trace.agent_attributes:
-                self.nr_trace.add_custom_attribute(key, value)
+                self.nr_trace.add_custom_attribute(key, _serialize_attribute_value(key, value))
 
     def add_event(self, name, attributes=None, timestamp=None):
         """Add an event to the current span.
@@ -510,7 +556,7 @@ class Span(otel_api_trace.Span):
             operation = self.attributes.get("db.operation", self.attributes.get("db.operation.name"))
             target = self.attributes.get("aws.dynamodb.table_names", [None])[-1]
             account_id = self.nr_transaction.settings.cloud.aws.account_id
-            resource_id = generate_dynamodb_arn(span_obj_attrs["host"], region, account_id, target)
+            resource_id = generate_dynamodb_arn(region, account_id, target)
             agent_attrs.update(
                 {
                     "aws.operation": operation,
@@ -606,8 +652,11 @@ class Span(otel_api_trace.Span):
         if self.attributes.get("component") and self.attributes.get("component").lower() == "graphql":
             self._graphql_attribute_mapping()
 
-        # Add OpenTelemetry attributes as custom NR trace attributes
+        # Add OpenTelemetry attributes as custom New Relic trace attributes
         self._set_attributes_in_nr(self.attributes)
+
+        # Add span kind as a custom New Relic (user) span attribute
+        self._set_attributes_in_nr({"span.kind": span_kind_mapping(self.kind)})
 
         error = sys.exc_info()
         self.set_status(StatusCode.OK if not error[0] else StatusCode.ERROR)
@@ -860,7 +909,9 @@ class Tracer(otel_api_trace.Tracer):
                     return otel_api_trace.INVALID_SPAN
             elif kind == otel_api_trace.SpanKind.CLIENT:
                 if transaction:
-                    if self.attributes.get("http.url") or self.attributes.get("http.method"):
+                    if any(key.startswith("gen_ai.") for key in self.attributes):
+                        nr_trace_type = FunctionTrace
+                    elif self.attributes.get("http.url") or self.attributes.get("http.method"):
                         nr_trace_type = ExternalTrace
                     else:
                         nr_trace_type = DatastoreTrace
@@ -964,8 +1015,20 @@ class Tracer(otel_api_trace.Tracer):
 
 
 class TracerProvider(otel_api_trace.TracerProvider):
-    def __init__(self, *args, **kwargs):
-        self._resource = create_resource(hybrid_bridge=True)
+    def __init__(self, settings, *args, **kwargs):
+        try:
+            from opentelemetry.sdk.resources import Resource
+
+            self._resource = Resource.create(
+                attributes={
+                    "service.name": settings.app_name,
+                    "telemetry.sdk.language": "python",
+                    "service.instance.id": str(uuid.uuid4()),
+                    **settings.otlp_resource_attributes,
+                }
+            )
+        except ImportError:
+            self._resource = create_resource(hybrid_bridge=True)
 
     def get_tracer(
         self,
@@ -985,3 +1048,160 @@ class TracerProvider(otel_api_trace.TracerProvider):
             resource=self._resource,
             **kwargs,
         )
+
+
+def meter_provider_resource_and_reader_generator(settings):
+    try:
+        import requests
+        from opentelemetry.exporter.otlp.proto.http import Compression
+        from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+        from opentelemetry.sdk.metrics import (
+            Counter,
+            Histogram,
+            ObservableCounter,
+            ObservableGauge,
+            ObservableUpDownCounter,
+            UpDownCounter,
+        )
+        from opentelemetry.sdk.metrics.export import AggregationTemporality, PeriodicExportingMetricReader
+        from opentelemetry.sdk.metrics.view import ExponentialBucketHistogramAggregation
+        from opentelemetry.sdk.resources import Resource
+
+        if settings.opentelemetry.metrics.export_interval <= settings.opentelemetry.metrics.export_timeout:
+            _logger.warning(
+                "Invalid export settings.  Export interval is less "
+                "than or equal to export timeout.  Reverting to "
+                "default values: export_interval=60000 ms and "
+                "export_timeout=10000 ms"
+            )
+            settings.opentelemetry.metrics.export_interval = 60000
+            settings.opentelemetry.metrics.export_timeout = 10000
+        elif settings.opentelemetry.metrics.export_interval <= 0 or settings.opentelemetry.metrics.export_timeout <= 0:
+            _logger.warning(
+                "Invalid export settings.  Export interval and export timeout must be positive. "
+                "Reverting to default values: export_interval=60000 ms and export_timeout=10000 ms"
+            )
+            settings.opentelemetry.metrics.export_interval = 60000
+            settings.opentelemetry.metrics.export_timeout = 10000
+
+        export_interval = settings.opentelemetry.metrics.export_interval
+        export_timeout = settings.opentelemetry.metrics.export_timeout
+
+        proxies = proxy_details(
+            settings.proxy_scheme, settings.proxy_host, settings.proxy_port, settings.proxy_user, settings.proxy_pass
+        )
+        session = None
+        if proxies:
+            session = requests.Session()
+            session.proxies.update(proxies)
+
+        # `service.instance.id` must stay stable across exports, so it is generated once.
+        base_resource = Resource.create(
+            attributes={
+                "service.name": settings.app_name,
+                "telemetry.sdk.language": "python",
+                "service.instance.id": str(uuid.uuid4()),
+                **settings.otlp_resource_attributes,
+            }
+        )
+
+        def metrics_endpoint(endpoint_settings):
+            return f"https://{endpoint_settings.host}:{endpoint_settings.port or 443}/v1/metrics"
+
+        def connected_settings():
+            # Instrumentors (and so this exporter) can be created before the agent
+            # connects.  The host, port, and `otlp_resource_attributes` (including
+            # `entity.guid`) returned by the connect cycle only exist on the connected
+            # application's settings, so they are looked up when exporting.
+            try:
+                return application_instance(activate=False).settings or settings
+            except Exception:
+                _logger.debug("Unable to read connected New Relic settings.", exc_info=True)
+                return settings
+
+        def current_resource(current_settings):
+            attributes = current_settings.otlp_resource_attributes
+            return base_resource.merge(Resource(attributes)) if attributes else base_resource
+
+        class _NewRelicMetricExporter(OTLPMetricExporter):
+            """
+            Applies the New Relic resource at export time only, so the user's
+            MeterProvider resource and any of the user's own readers are untouched.
+            """
+
+            def export(self, metrics_data, *args, **kwargs):
+                try:
+                    current_settings = connected_settings()
+                    endpoint = metrics_endpoint(current_settings)
+                    nr_resource = current_resource(current_settings)
+                except Exception:
+                    _logger.debug("Unable to refresh New Relic OTLP endpoint and resource.", exc_info=True)
+                    endpoint, nr_resource = metrics_endpoint(settings), base_resource
+
+                # The HTTP client reads its endpoint on every request.
+                self._client._endpoint = self._endpoint = endpoint
+                metrics_data = replace(
+                    metrics_data,
+                    resource_metrics=[
+                        replace(rm, resource=rm.resource.merge(nr_resource)) for rm in metrics_data.resource_metrics
+                    ],
+                )
+                return super().export(metrics_data, *args, **kwargs)
+
+        exporter = _NewRelicMetricExporter(
+            # `port` will default to 443, but audit log will
+            # show `0` for port unless otherwise specified.
+            endpoint=metrics_endpoint(settings),
+            headers={"api-key": settings.license_key},
+            timeout=export_timeout / 1000,
+            compression=Compression.Gzip,
+            session=session,
+            preferred_temporality={
+                Counter: AggregationTemporality.DELTA,
+                ObservableCounter: AggregationTemporality.DELTA,
+                Histogram: AggregationTemporality.DELTA,
+                UpDownCounter: AggregationTemporality.CUMULATIVE,
+                ObservableUpDownCounter: AggregationTemporality.CUMULATIVE,
+                ObservableGauge: AggregationTemporality.CUMULATIVE,
+            },
+            preferred_aggregation={Histogram: ExponentialBucketHistogramAggregation()},
+        )
+        reader = PeriodicExportingMetricReader(
+            exporter, export_interval_millis=export_interval, export_timeout_millis=export_timeout
+        )
+        return base_resource, reader
+    except Exception as exc:
+        _logger.debug("Unable to generate New Relic meter provider resource and reader: %s", exc)
+        return None, None
+
+
+def views_generator():
+    settings = global_settings()
+
+    try:
+        from opentelemetry.sdk.metrics.view import DropAggregation, View
+    except ImportError:
+        # This should not be possible.
+        _logger.warning("OpenTelemetry SDK not available, skipping view generation")
+        return []
+    except Exception as e:
+        _logger.warning("Error generating views: %s", e)
+        return []
+
+    user_include = settings.opentelemetry.metrics.include
+    user_exclude = settings.opentelemetry.metrics.exclude
+
+    # User include set overrides internal exclude set
+    final_include_set = user_include - NEW_RELIC_METRICS
+
+    # User exclude set overrides user include set
+    final_include_set -= user_exclude
+    final_exclude_set = user_exclude | (
+        NEW_RELIC_METRICS - user_include
+    )  # should this be user_include or final_include_set or neither?
+
+    exclude_views = [View(instrument_name=name, aggregation=DropAggregation()) for name in final_exclude_set]
+    include_views = [View(instrument_name=name) for name in final_include_set]
+
+    views = exclude_views + include_views
+    return views

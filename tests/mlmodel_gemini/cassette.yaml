@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
 interactions:
 - request:
     body: '{"requests": [{"content": {"parts": [{"text": "This is an embedding test."}],
@@ -5596,6 +5595,241 @@ interactions:
       - scaffolding on HTTPServer2
       server-timing:
       - gfet4t7; dur=1586
+      transfer-encoding:
+      - chunked
+      vary:
+      - Origin
+      - X-Origin
+      - Referer
+      x-frame-options:
+      - SAMEORIGIN
+      x-xss-protection:
+      - '0'
+    status:
+      code: 200
+      message: OK
+- request:
+    body: '{"contents": [{"parts": [{"text": "What is the capital of France?"}], "role":
+      "user"}, {"parts": [{"functionCall": {"id": "call_16505216009806423191", "args":
+      {"country": "France"}, "name": "get_capital"}, "thoughtSignature": "EtIBCs8BAWkUfROYQMAvuqTh4luVIaEHYI8uwcwoDlk4P4ijMAkx7XOcSE-3D2v7oihroWyE972cqCKbId1NyX2ulR4-onTrprQvfoTY96OxtdHW_FOVXuN9WL832BDnnGl-UXZTy8QSnpFAiMIdVGK_8pQM7C-Omybqb0soDN3g_-CG4gtm2xIlPU3VX9X1o71x-eng9MnKVv53oXsAX1CkE3RQ-AA3nSsKtKOi1yXGwNQxDdcgIRaoj6p8HMoO7w5i8_XacGIo8-zbV5w8C8ahn9fF"}],
+      "role": "model"}, {"parts": [{"functionResponse": {"id": "call_16505216009806423191",
+      "name": "get_capital", "response": {"result": {"output": "Paris"}}}}], "role":
+      "user"}], "tools": [{"functionDeclarations": [{"description": "Return the capital
+      of a country.", "name": "get_capital", "parameters_json_schema": {"type": "object",
+      "properties": {"country": {"type": "string"}}, "required": ["country"]}, "response_json_schema":
+      {"additionalProperties": true, "type": "object"}}]}], "generationConfig": {"temperature":
+      0.7, "maxOutputTokens": 500}}'
+    headers:
+      accept:
+      - '*/*'
+      connection:
+      - keep-alive
+      content-type:
+      - application/json
+      host:
+      - generativelanguage.googleapis.com
+      x-goog-api-key:
+      - XXXXXX
+    method: POST
+    uri: https://generativelanguage.googleapis.com/v1/models/gemini-3.5-flash:generateContent
+  response:
+    body:
+      string: '{"candidates": [{"content": {"parts": [{"text": "The capital of France
+        is Paris.", "thoughtSignature": "EvMBCvABAVjVB3tMUNgcxuRsaUD3bfpbayoJTTDhgwvwTCqWQ8opV2cOvAPOxYgeSJvIRkiky3EY2vygIIFdXdA3yRuX7ESnH+hQVGVyBv7xccgcLUmOk9/kdR71Vu/QLvnZarrul4Kqz5CaKlwzxcElcupE9D540/4jm+CQljZSbrZOVaB06NX3A/yQS/4ANk1TJMmhay7DLqjWMUaeGj13hUqHqdWtYs8i2P7XNpxQfQXMpUW1++9b0pfNsC4TxO3yCuksxBmmWGGXKoaTYBO+krXG6ipvZF+SeRhx2cvEuCte06zRI7wi7C9bYsXRQhmFhw0d"}],
+        "role": "model"}, "finishReason": "STOP", "index": 0}], "usageMetadata": {"promptTokenCount":
+        125, "candidatesTokenCount": 7, "totalTokenCount": 148, "promptTokensDetails":
+        [{"modality": "TEXT", "tokenCount": 125}], "thoughtsTokenCount": 16, "serviceTier":
+        "standard"}, "modelVersion": "gemini-3.6-flash", "responseId": "x9QQa7DzMvnV-8YP-uTZwAM"}'
+    headers:
+      content-type:
+      - application/json; charset=UTF-8
+      date:
+      - Thu, 03 Dec 2026 02:32:40 GMT
+      server:
+      - scaffolding on HTTPServer2
+      server-timing:
+      - gfet4t7; dur=1178
+      transfer-encoding:
+      - chunked
+      vary:
+      - Origin
+      - X-Origin
+      - Referer
+      x-frame-options:
+      - SAMEORIGIN
+      x-gemini-service-tier:
+      - standard
+      x-xss-protection:
+      - '0'
+    status:
+      code: 200
+      message: OK
+- request:
+    body: '{"contents": [{"parts": [{"text": "What is the capital of France?"}], "role":
+      "user"}, {"parts": [{"functionCall": {"id": "call_121341", "args": {"country":
+      "France"}, "name": "get_capital"}, "thoughtSignature": "AY89a18yxT4y3Ankhf6Rvh9LU8Pi-hgiLxbi7JmE6NLAI2D-rrY_bCtD7zbrDOdhWnZY5XG7VZsn6yBTRT1aSyJ46H3xfK-hhGme0jO3BOn0hZnIyZMDHbXtFWsxi5Zl_xTrq39XhcKNRyUslsvtARPxnjjVot3P9pZCpFXbkYfATFClEj4mdfnaTDLTWax3SbozDS6yhpMBT46KYUYGPD3I9l2hCBkjwCuGY4gP6ipV5G_FfKpQVg7M-efiUbykdURoJavF2f6jouaFUa5StmMtyPPiaLWhVYAZkB3h-m1E_ZLQHKypFLUk1eLtQ5b1F-fG5tBlt0efRsVLz54EoD1p31ZFOwdWsrKALQPo6R8y_-lCl5HwDS0okuXcNYF7Wx-LsU7eQcxgnbgTw_FbOcJQP4cB5pbVomWvIdHSFxgNFeH5rdupMyNd_pO17nIFa6iMc1k7by0no6PS8X48knVPFQR4hHiA7pBmRO9kAziP"}],
+      "role": "model"}, {"parts": [{"functionResponse": {"id": "call_121341", "name":
+      "get_capital", "response": {"result": {"output": "Paris"}}}}], "role": "user"}],
+      "tools": [{"functionDeclarations": [{"description": "Return the capital of a
+      country.", "name": "get_capital", "parameters_json_schema": {"type": "object",
+      "properties": {"country": {"type": "string"}}, "required": ["country"]}, "response_json_schema":
+      {"additionalProperties": true, "type": "object"}}]}], "generationConfig": {"temperature":
+      0.7, "maxOutputTokens": 500}}'
+    headers:
+      accept:
+      - '*/*'
+      connection:
+      - keep-alive
+      content-type:
+      - application/json
+      host:
+      - aiplatform.googleapis.com
+      x-goog-api-key:
+      - XXXXXX
+    method: POST
+    uri: https://aiplatform.googleapis.com/v1beta1/publishers/google/models/gemini-3.5-flash:generateContent
+  response:
+    body:
+      string: '{"candidates": [{"content": {"role": "model", "parts": [{"text": "The
+        capital of France is Paris.", "thoughtSignature": "AY89a1+kF7JQlIdlQ0wEIJ/qrhvIUU331z54APif3n++fc+Cl7RUQ6THzndoFMvyFTFHSpw7KqIpQj41uiS9SodAyXy47cs0P1uHd8u2Bq+V6hROvOJZbLWiH/3oV5f3GeDxQPhGydqeJx6ewZHN3HPSnrXNtbwz1s4USw=="}]},
+        "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 128, "candidatesTokenCount":
+        7, "totalTokenCount": 135, "trafficType": "ON_DEMAND", "promptTokensDetails":
+        [{"modality": "TEXT", "tokenCount": 128}], "candidatesTokensDetails": [{"modality":
+        "TEXT", "tokenCount": 7}]}, "modelVersion": "gemini-3.5-flash", "createTime":
+        "2026-12-03T02:32:42.639369Z", "responseId": "ytQQa4mDJ72O4_UPzMeggAU"}'
+    headers:
+      content-type:
+      - application/json; charset=UTF-8
+      date:
+      - Thu, 03 Dec 2026 02:32:43 GMT
+      server:
+      - scaffolding on HTTPServer2
+      transfer-encoding:
+      - chunked
+      vary:
+      - Origin
+      - X-Origin
+      - Referer
+      x-frame-options:
+      - SAMEORIGIN
+      x-goog-request-id:
+      - ytQQa4mDJ72O4_UPzMeggAU
+      x-xss-protection:
+      - '0'
+    status:
+      code: 200
+      message: OK
+- request:
+    body: '{"contents": [{"parts": [{"text": "What is the capital of France?"}], "role":
+      "user"}, {"parts": [{"functionCall": {"id": "call_120637", "args": {"country":
+      "France"}, "name": "get_capital"}, "thoughtSignature": "AY89a1_HMSFKxYgm-C2pp5hMAO39ePo7yVoJmypHIyzwV7eATzCfqNOyh2RM_fb1v05TFTSjLFufHzbgDfn42_4atEh9dax922mztNlul3VQCB-sj49iUqco7clAVoqR1PnSuJ6wVkijELyWXPExR2AzCSJ85qDcv6cu3mEIkHHrGbcg2wK62mllV8uWg6HkNWJl4d51iIJF9qGn3dTRTixAU2QQsQLI5rrN61Hlo_iEWGT_TmwWu_W15-1On-IYq6-HPhOGtmKP7k0FmgXJ1iGpoX-IZFGbGTsnu5wrJioEbx5Slr8-66q8c_T4F5EHSxh9alxmiJNE15_Yt8KYRBWbv-ziG45CZWOJ8RTZ5tKAZyy7pnFiz_60NPowxBxt6AqRqyGLOf1CixirwAnJe3FQiqbcFMUBV4GLupvcUAvo3U8bqiddrIHbmJkIaYStnu__-zaxniUwNsH8WGFSsa_CA_cHzFm2I6x8HspF"}],
+      "role": "model"}, {"parts": [{"text": ""}], "role": "model"}, {"parts": [{"functionResponse":
+      {"id": "call_120637", "name": "get_capital", "response": {"result": {"output":
+      "Paris"}}}}], "role": "user"}], "tools": [{"functionDeclarations": [{"description":
+      "Return the capital of a country.", "name": "get_capital", "parameters_json_schema":
+      {"type": "object", "properties": {"country": {"type": "string"}}, "required":
+      ["country"]}, "response_json_schema": {"additionalProperties": true, "type":
+      "object"}}]}], "generationConfig": {"temperature": 0.7, "maxOutputTokens": 500}}'
+    headers:
+      accept:
+      - '*/*'
+      connection:
+      - keep-alive
+      content-type:
+      - application/json
+      host:
+      - aiplatform.googleapis.com
+      x-goog-api-key:
+      - XXXXXX
+    method: POST
+    uri: https://aiplatform.googleapis.com/v1beta1/publishers/google/models/gemini-3.5-flash:streamGenerateContent?alt=sse
+  response:
+    body:
+      string: "data: {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\":
+        [{\"text\": \"The capital of France\"}]}}],\"usageMetadata\": {\"trafficType\":
+        \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.5-flash\",\"createTime\": \"2026-12-03T02:32:44.809501Z\",\"responseId\":
+        \"zNQQa520MY6R4_UP88PkgAk\"}\r\n\r\ndata: {\"candidates\": [{\"content\":
+        {\"role\": \"model\",\"parts\": [{\"text\": \" is Paris.\"}]}}],\"usageMetadata\":
+        {\"trafficType\": \"ON_DEMAND\"},\"modelVersion\": \"gemini-3.5-flash\",\"createTime\":
+        \"2026-12-03T02:32:44.809501Z\",\"responseId\": \"zNQQa520MY6R4_UP88PkgAk\"}\r\n\r\ndata:
+        {\"candidates\": [{\"content\": {\"role\": \"model\",\"parts\": [{\"text\":
+        \"\",\"thoughtSignature\": \"AY89a1+d08F0WvD3aeIWtjxJeNNDQ0xzf/+No+u4gLxnRse32rZdfJqr6kc8y5NMqgp3gE1DkSqouQYr1gerdVpPKQgu2RCger7vvyqdpXUcpryzwGQG6byywmE2GHp2xlmGESQv1P/akxaekbu4oAFMWvbszkviKTTvMw==\"}]},\"finishReason\":
+        \"STOP\"}],\"usageMetadata\": {\"promptTokenCount\": 120,\"candidatesTokenCount\":
+        7,\"totalTokenCount\": 127,\"trafficType\": \"ON_DEMAND\",\"promptTokensDetails\":
+        [{\"modality\": \"TEXT\",\"tokenCount\": 120}],\"candidatesTokensDetails\":
+        [{\"modality\": \"TEXT\",\"tokenCount\": 7}]},\"modelVersion\": \"gemini-3.5-flash\",\"createTime\":
+        \"2026-12-03T02:32:44.809501Z\",\"responseId\": \"zNQQa520MY6R4_UP88PkgAk\"}\r\n\r\n"
+    headers:
+      content-disposition:
+      - attachment
+      content-type:
+      - text/event-stream
+      date:
+      - Thu, 03 Dec 2026 02:32:45 GMT
+      server:
+      - scaffolding on HTTPServer2
+      transfer-encoding:
+      - chunked
+      vary:
+      - Origin
+      - X-Origin
+      - Referer
+      x-frame-options:
+      - SAMEORIGIN
+      x-xss-protection:
+      - '0'
+    status:
+      code: 200
+      message: OK
+- request:
+    body: '{"contents": [{"parts": [{"text": "What is the capital of France?"}], "role":
+      "user"}, {"parts": [{"functionCall": {"id": "call_14115377377411962454", "args":
+      {"country": "France"}, "name": "get_capital"}, "thoughtSignature": "EqgDCqUDAWkUfRNW2ZJ-INIRUwgGanZvIt5-L2XjeJsXjTSEfDI2Fh_SfUxuA84NXe1weiqpkiTi4dFXn-nc1w8TpdhB-4ufPwbvlx1lJsFrWPSsGIU1J287FuOaAR2RIthUhA9DJbUoJmGPB2yHVFaYNxlhGyUXlRKlkvlBahXeKI3KId56fvwxOwj-P2ShgFr_2k7OSBSoYQUdnr3a3WNwvswCNX0wBYr1sgBt9SNMWsQJk-Y07Foj3fUpooHAhZarch5QpVeMoRAV_U3sUZtJtqQ0MsLI7xFtwcXuDVUrcHib_CuOaa6-RdIYReuLezJDN8UO5Y-I3V5x240u037V4UQft7PhlsOkb6mH8OwpvR-pgY2oZDfGs0y1hoA97feOnWuHEAVdATt9js7ooj2lRhqX9s_z-_fq32qB_5NrULJ4gbGVfFVPDacDsjj0o0t6xgFs2v34ENz3hn8RaS_g-MpOkuwsjDDpMyyhT_hv_2hQn31Nxgn_zBNINSs-6_ZMNtMV0rTr7tvjBdQ9tnIkr6efdhhKoXm5QM2lR8sKjDi54y4YA5WhdA=="}],
+      "role": "model"}, {"parts": [{"text": ""}], "role": "model"}, {"parts": [{"functionResponse":
+      {"id": "call_14115377377411962454", "name": "get_capital", "response": {"result":
+      {"output": "Paris"}}}}], "role": "user"}], "tools": [{"functionDeclarations":
+      [{"description": "Return the capital of a country.", "name": "get_capital",
+      "parameters_json_schema": {"type": "object", "properties": {"country": {"type":
+      "string"}}, "required": ["country"]}, "response_json_schema": {"additionalProperties":
+      true, "type": "object"}}]}], "generationConfig": {"temperature": 0.7, "maxOutputTokens":
+      500}}'
+    headers:
+      accept:
+      - '*/*'
+      connection:
+      - keep-alive
+      content-type:
+      - application/json
+      host:
+      - generativelanguage.googleapis.com
+      x-goog-api-key:
+      - XXXXXX
+    method: POST
+    uri: https://generativelanguage.googleapis.com/v1/models/gemini-3.5-flash:streamGenerateContent?alt=sse
+  response:
+    body:
+      string: "data: {\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"The
+        capital of France is Paris.\"}],\"role\": \"model\"},\"index\": 0}],\"usageMetadata\":
+        {\"promptTokenCount\": 98,\"candidatesTokenCount\": 7,\"totalTokenCount\":
+        123,\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 98}],\"thoughtsTokenCount\":
+        18,\"serviceTier\": \"standard\"},\"modelVersion\": \"gemini-3.6-flash\",\"responseId\":
+        \"z9QQa5SmOeH8wbUP2YrygQY\"}\r\n\r\ndata: {\"candidates\": [{\"content\":
+        {\"parts\": [{\"text\": \"\",\"thoughtSignature\": \"Eo0CCooCAVjVB3vnGK0E80d9xUWqC0acFfmvW1bYNFhOUmk/T6EGR5KwhcOuAl+kmmdpWEJrdQ61eYSRzlj4ztswCXE6FZ3egkLy7zQwo8WFzkK5AXgqS8nuaUnDMvdwtXRCqUvv/f/MHC9kGn4OcdGRJSshWFRDJDnRFH5ce0zEu5dGNNifNQGo37SOlt5Bju1NPwoHEAqc2Swtk8TxqOA+D2vhthc8C6rpWP4Y6dQ0r9agGsmkyntK9OW8JRXCEY3kCeb4OPBitviY5gJBhK4fg7YN3Eg97LcQRntVBpHgZdGNZsJtAQxdyI1YiQXbA9yH61bjhetgMOCw7L0/jZruQMK5hRCwi8tMy6Q+6iU=\"}],\"role\":
+        \"model\"},\"finishReason\": \"STOP\",\"index\": 0}],\"usageMetadata\": {\"promptTokenCount\":
+        167,\"candidatesTokenCount\": 7,\"totalTokenCount\": 192,\"promptTokensDetails\":
+        [{\"modality\": \"TEXT\",\"tokenCount\": 167}],\"thoughtsTokenCount\": 18,\"serviceTier\":
+        \"standard\"},\"modelVersion\": \"gemini-3.6-flash\",\"responseId\": \"z9QQa5SmOeH8wbUP2YrygQY\"}\r\n\r\n"
+    headers:
+      content-disposition:
+      - attachment
+      content-type:
+      - text/event-stream
+      date:
+      - Thu, 03 Dec 2026 02:32:48 GMT
+      server:
+      - scaffolding on HTTPServer2
+      server-timing:
+      - gfet4t7; dur=1186
       transfer-encoding:
       - chunked
       vary:

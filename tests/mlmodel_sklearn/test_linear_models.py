@@ -18,6 +18,11 @@ from testing_support.validators.validate_transaction_metrics import validate_tra
 from newrelic.api.background_task import background_task
 from newrelic.common.package_version_utils import get_package_version_tuple
 
+# scipy v1.11 removed the `interior-point` solver.
+# `QuantileRegressor` default became "highs" in sklearn v1.4.
+# `interior-point` was removed in sklearn v1.4.
+# scipy v1.10 is compatible with sklearn v1.2-v1.9.
+# This check can be removed entirely from the test suite after Sept 10, 2029.
 SCIPY_VERSION = get_package_version_tuple("scipy")
 
 
@@ -63,7 +68,14 @@ SCIPY_VERSION = get_package_version_tuple("scipy")
         "TweedieRegressor",
     ],
 )
-def test_model_methods_wrapped_in_function_trace(linear_model_name, run_linear_model):
+def test_model_methods_wrapped_in_function_trace(linear_model_name, run_linear_model, sklearn_version):
+    # PassiveAggressiveClassifier and PassiveAggressiveRegressor have been deprecated since v1.8 and removed in v1.10:
+    # https://scikit-learn.org/1.8/modules/generated/sklearn.linear_model.PassiveAggressiveClassifier.html
+    # https://scikit-learn.org/1.8/modules/generated/sklearn.linear_model.PassiveAggressiveRegressor.html
+    # This check can be removed entirely from the test suite after Nov 26, 2028.
+    if linear_model_name.startswith("PassiveAggressive") and sklearn_version >= (1, 10):
+        pytest.skip("PassiveAggressive models were removed in scikit-learn 1.10")
+
     expected_scoped_metrics = {
         "ARDRegression": [
             ("Function/MLModel/Sklearn/Named/ARDRegression.fit", 1),
@@ -290,7 +302,7 @@ def run_linear_model():
 
         clf = getattr(sklearn.linear_model, linear_model_name)()
 
-        if linear_model_name == "QuantileRegressor" and SCIPY_VERSION > (1, 11, 0):
+        if linear_model_name == "QuantileRegressor" and SCIPY_VERSION >= (1, 11, 0):
             # Silence warnings and errors related to solver change
             clf.solver = "highs"
 

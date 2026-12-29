@@ -12,13 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# ====================================================================================================
-# Test dependencies installed by cibuildwheel before running agent_unittests against each built wheel.
-#
-# Regenerate the lock files from the repository root with:
-#   .github/requirements/update-constraints.sh
-# ====================================================================================================
+import pytest
 
-certifi
-pytest
-WebTest
+# (region, expected ARN partition) for regions moto can serve.
+PARTITION_REGIONS = [
+    pytest.param("us-east-1", "aws", id="aws"),
+    pytest.param("cn-north-1", "aws-cn", id="aws-cn"),
+    pytest.param("us-gov-west-1", "aws-us-gov", id="aws-us-gov"),
+]
+
+PARTITION_REGION_FIXTURE_PARAMS = [pytest.param(param.values, id=param.id) for param in PARTITION_REGIONS]

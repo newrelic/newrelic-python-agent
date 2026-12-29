@@ -54,9 +54,9 @@ class CustomTestClient(DeveloperModeClient):
         self.connect_response_fields = connect_response_fields
         self.headers = []
 
-    def log_request(self, fp, method, url, params, payload, headers):
+    def log_request(self, method, url, params, payload, headers):
         self.headers.append(headers)
-        return super().log_request(fp, method, url, params, payload, headers)
+        return super().log_request(method, url, params, payload, headers)
 
     def send_request(
         self, method="POST", path="/agent_listener/invoke_raw_method", params=None, headers=None, payload=None

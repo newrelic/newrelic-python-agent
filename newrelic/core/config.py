@@ -537,10 +537,16 @@ class EventHarvestConfigHarvestLimitSettings(Settings):
 
 
 class OpentelemetrySettings(Settings):
-    pass
+    @property
+    def untruncated_attributes(self):
+        return self._untruncated_attributes
 
 
 class OpentelemetryTracesSettings(Settings):
+    pass
+
+
+class OpentelemetryMetricsSettings(Settings):
     pass
 
 
@@ -618,6 +624,7 @@ _settings.instrumentation.middleware.django = InstrumentationDjangoMiddlewareSet
 _settings.message_tracer = MessageTracerSettings()
 _settings.opentelemetry = OpentelemetrySettings()
 _settings.opentelemetry.traces = OpentelemetryTracesSettings()
+_settings.opentelemetry.metrics = OpentelemetryMetricsSettings()
 _settings.process_host = ProcessHostSettings()
 _settings.rum = RumSettings()
 _settings.serverless_mode = ServerlessModeSettings()
@@ -849,6 +856,7 @@ _settings.otlp_port = int(os.environ.get("NEW_RELIC_OTLP_PORT", "0"))
 _settings.agent_run_id = None
 _settings.entity_guid = None
 _settings.request_headers_map = {}
+_settings.otlp_resource_attributes = {}
 
 _settings.proxy_scheme = os.environ.get("NEW_RELIC_PROXY_SCHEME", None)
 _settings.proxy_host = os.environ.get("NEW_RELIC_PROXY_HOST", None)
@@ -1285,6 +1293,20 @@ _settings.opentelemetry.traces.exclude = _environ_as_comma_separated_set(
 _settings.opentelemetry.traces.include = _environ_as_comma_separated_set(
     "NEW_RELIC_OPENTELEMETRY_TRACES_INCLUDE", default=""
 )
+_settings.opentelemetry.metrics.enabled = _environ_as_bool("NEW_RELIC_OPENTELEMETRY_METRICS_ENABLED", default=True)
+_settings.opentelemetry.metrics.exclude = _environ_as_comma_separated_set(
+    "NEW_RELIC_OPENTELEMETRY_METRICS_EXCLUDE", default=""
+)
+_settings.opentelemetry.metrics.include = _environ_as_comma_separated_set(
+    "NEW_RELIC_OPENTELEMETRY_METRICS_INCLUDE", default=""
+)
+_settings.opentelemetry.metrics.export_interval = _environ_as_int(
+    "NEW_RELIC_OPENTELEMETRY_METRICS_EXPORT_INTERVAL", default=60000
+)
+_settings.opentelemetry.metrics.export_timeout = _environ_as_int(
+    "NEW_RELIC_OPENTELEMETRY_METRICS_EXPORT_TIMEOUT", default=10000
+)
+_settings.opentelemetry._untruncated_attributes = frozenset()
 
 
 def global_settings():
@@ -1379,6 +1401,9 @@ def global_settings_dump(settings_object=None, serializable=False):
     del settings["encoding_key"]
     del settings["js_agent_loader"]
     del settings["js_agent_file"]
+
+    # The untruncated attribute names come from the connect response and are not meant to be reported back.
+    settings.pop("opentelemetry.untruncated_attributes", None)
 
     # If proxy credentials are included in the settings, we obfuscate
     # them before sending, rather than deleting.
@@ -1514,6 +1539,9 @@ def apply_server_side_settings(server_side_config=None, settings=_settings):
     # collect_ai is the account-level toggle to disable AIM
     collect_ai = server_side_config.pop("collect_ai", None)
 
+    # gen_ai holds the list of OTel span attribute names that should not be truncated
+    gen_ai_config = server_side_config.pop("gen_ai", None)
+
     # Overlay with agent server side configuration settings.
 
     for name, value in agent_config.items():
@@ -1552,6 +1580,15 @@ def apply_server_side_settings(server_side_config=None, settings=_settings):
     if span_event_harvest_limit is not None:
         apply_config_setting(
             settings_snapshot, "event_harvest_config.harvest_limits.span_event_data", span_event_harvest_limit
+        )
+
+    # Override the untruncated attribute names, ignoring anything that is not a collection of attribute name strings.
+    untruncated_attributes = gen_ai_config.get("untruncated_attributes") if isinstance(gen_ai_config, dict) else None
+    if isinstance(untruncated_attributes, (list, tuple, set, frozenset)):
+        apply_config_setting(
+            settings_snapshot,
+            "opentelemetry._untruncated_attributes",
+            frozenset(name for name in untruncated_attributes if isinstance(name, str)),
         )
 
     # If record_content is unset after the SSC overlay, force it to True only if aim.enabled is True locally

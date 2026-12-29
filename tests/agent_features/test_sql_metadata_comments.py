@@ -19,7 +19,7 @@ import pytest
 from datastore_mysql._test_sql_metadata_comments import COMMENT, OTHER_COMMENT, sql_comments_enabled, stub_application
 
 from newrelic.api.background_task import background_task
-from newrelic.api.database_trace import DatabaseTrace, prepend_sql_metadata_comments, strip_sql_metadata_comments
+from newrelic.api.database_trace import DatabaseTrace, prepend_sql_metadata_comments
 from newrelic.api.time_trace import current_trace
 
 SQL = "SELECT 1"
@@ -64,19 +64,3 @@ def test_database_trace_method_no_transaction():
         assert trace.application is None
         # Falls back to the default application.
         assert trace.prepend_sql_metadata_comments(SQL) == COMMENT + SQL
-
-
-@sql_comments_enabled()
-@background_task()
-@pytest.mark.parametrize("sql", [SQL, SQL.encode()], ids=["str", "bytes"])
-def test_strip_reverses_prepend(sql):
-    assert strip_sql_metadata_comments(prepend_sql_metadata_comments(sql)) == sql
-
-
-@pytest.mark.parametrize(
-    "sql",
-    [SQL, "/* other comment */ SELECT 1", '/*nr_service_guid="unterminated SELECT 1', None],
-    ids=["no_comment", "other_comment", "unterminated", "not_sql"],
-)
-def test_strip_leaves_other_sql_alone(sql):
-    assert strip_sql_metadata_comments(sql) == sql

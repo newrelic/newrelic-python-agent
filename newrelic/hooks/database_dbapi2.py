@@ -28,6 +28,8 @@ class CursorWrapper(ObjectProxy):
         self._nr_cursor_params = cursor_params
 
     def execute(self, sql, parameters=DEFAULT, *args, **kwargs):
+        sql = prepend_sql_metadata_comments(sql)
+
         if parameters is not DEFAULT:
             with DatabaseTrace(
                 sql=sql,
@@ -37,9 +39,9 @@ class CursorWrapper(ObjectProxy):
                 sql_parameters=parameters,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ) as trace:
+            ):
                 return self.__wrapped__.execute(
-                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)),
+                    sql,
                     parameters,
                     *args,
                     **kwargs,
@@ -52,10 +54,8 @@ class CursorWrapper(ObjectProxy):
                 cursor_params=self._nr_cursor_params,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ) as trace:
-                return self.__wrapped__.execute(
-                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)), **kwargs
-                )
+            ):
+                return self.__wrapped__.execute(sql, **kwargs)
 
     def executemany(self, sql, seq_of_parameters, *args, **kwargs):
         try:
@@ -64,6 +64,7 @@ class CursorWrapper(ObjectProxy):
         except (TypeError, IndexError):
             parameters = DEFAULT
 
+        sql = prepend_sql_metadata_comments(sql)
         if parameters is not DEFAULT:
             with DatabaseTrace(
                 sql=sql,
@@ -72,9 +73,9 @@ class CursorWrapper(ObjectProxy):
                 cursor_params=self._nr_cursor_params,
                 sql_parameters=parameters,
                 source=self.__wrapped__.executemany,
-            ) as trace:
+            ):
                 return self.__wrapped__.executemany(
-                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)),
+                    sql,
                     seq_of_parameters,
                     *args,
                     **kwargs,
@@ -86,9 +87,9 @@ class CursorWrapper(ObjectProxy):
                 connect_params=self._nr_connect_params,
                 cursor_params=self._nr_cursor_params,
                 source=self.__wrapped__.executemany,
-            ) as trace:
+            ):
                 return self.__wrapped__.executemany(
-                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)),
+                    sql,
                     seq_of_parameters,
                     *args,
                     **kwargs,

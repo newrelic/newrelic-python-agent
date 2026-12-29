@@ -27,6 +27,8 @@ class AsyncCursorWrapper(ObjectProxy):
         self._nr_cursor_params = cursor_params
 
     async def execute(self, sql, parameters=DEFAULT, *args, **kwargs):
+        sql = prepend_sql_metadata_comments(sql)
+
         if parameters is not DEFAULT:
             with DatabaseTrace(
                 sql=sql,
@@ -36,9 +38,9 @@ class AsyncCursorWrapper(ObjectProxy):
                 sql_parameters=parameters,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ) as trace:
+            ):
                 return await self.__wrapped__.execute(
-                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)),
+                    sql,
                     parameters,
                     *args,
                     **kwargs,
@@ -51,10 +53,8 @@ class AsyncCursorWrapper(ObjectProxy):
                 cursor_params=self._nr_cursor_params,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ) as trace:
-                return await self.__wrapped__.execute(
-                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)), **kwargs
-                )
+            ):
+                return await self.__wrapped__.execute(sql, **kwargs)
 
     async def executemany(self, sql, seq_of_parameters, *args, **kwargs):
         try:
@@ -63,6 +63,7 @@ class AsyncCursorWrapper(ObjectProxy):
         except (TypeError, IndexError):
             parameters = DEFAULT
 
+        sql = prepend_sql_metadata_comments(sql)
         if parameters is not DEFAULT:
             with DatabaseTrace(
                 sql=sql,
@@ -71,9 +72,9 @@ class AsyncCursorWrapper(ObjectProxy):
                 cursor_params=self._nr_cursor_params,
                 sql_parameters=parameters,
                 source=self.__wrapped__.executemany,
-            ) as trace:
+            ):
                 return await self.__wrapped__.executemany(
-                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)),
+                    sql,
                     seq_of_parameters,
                     *args,
                     **kwargs,
@@ -85,9 +86,9 @@ class AsyncCursorWrapper(ObjectProxy):
                 connect_params=self._nr_connect_params,
                 cursor_params=self._nr_cursor_params,
                 source=self.__wrapped__.executemany,
-            ) as trace:
+            ):
                 return await self.__wrapped__.executemany(
-                    prepend_sql_metadata_comments(sql, application=getattr(trace, "application", None)),
+                    sql,
                     seq_of_parameters,
                     *args,
                     **kwargs,

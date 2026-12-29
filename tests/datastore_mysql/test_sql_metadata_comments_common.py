@@ -34,7 +34,7 @@ from newrelic.common.object_wrapper import ObjectProxy
 
 # Only the tests are star-exported; suites import helpers explicitly.
 __all__ = [
-    "test_comment_not_recorded_on_trace",
+    "test_comment_recorded_on_trace",
     "test_comment_sent_to_database",
     "test_hook_under_terminal_parent",
     "test_hook_uses_transaction_application",
@@ -122,7 +122,7 @@ def test_comment_sent_to_database(enabled, guid, expect_comment, exercise_db):
     assert all(s.startswith(COMMENT) == expect_comment for s in statements), statements
 
 
-def test_comment_not_recorded_on_trace(exercise_db):
+def test_comment_recorded_on_trace(exercise_db):
     recorded = []
 
     @sql_comments_enabled()
@@ -142,7 +142,7 @@ def test_comment_not_recorded_on_trace(exercise_db):
 
     _test()
     assert recorded
-    assert not any("nr_service_guid" in s for s in recorded), recorded
+    assert all(s.startswith(COMMENT) for s in recorded), recorded
 
 
 @sql_comments_enabled()

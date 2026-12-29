@@ -88,6 +88,7 @@ class ConnectionSaveParamsWrapper(DBAPI2ConnectionWrapper):
         if hasattr(query, "as_string"):
             query = query.as_string(self)
 
+        query = prepend_sql_metadata_comments(query)
         if params is not DEFAULT:
             with DatabaseTrace(
                 sql=query,
@@ -97,9 +98,9 @@ class ConnectionSaveParamsWrapper(DBAPI2ConnectionWrapper):
                 sql_parameters=params,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ) as trace:
+            ):
                 cursor = self.__wrapped__.execute(
-                    prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)),
+                    query,
                     params,
                     *args,
                     **kwargs,
@@ -113,10 +114,8 @@ class ConnectionSaveParamsWrapper(DBAPI2ConnectionWrapper):
                 sql_parameters=None,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ) as trace:
-                cursor = self.__wrapped__.execute(
-                    prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)), **kwargs
-                )
+            ):
+                cursor = self.__wrapped__.execute(query, **kwargs)
 
         return self.__cursor_wrapper__(cursor, self._nr_dbapi2_module, self._nr_connect_params, (args, kwargs))
 
@@ -239,6 +238,7 @@ class AsyncConnectionSaveParamsWrapper(DBAPI2AsyncConnectionWrapper):
         if hasattr(query, "as_string"):
             query = query.as_string(self)
 
+        query = prepend_sql_metadata_comments(query)
         if params is not DEFAULT:
             with DatabaseTrace(
                 sql=query,
@@ -248,9 +248,9 @@ class AsyncConnectionSaveParamsWrapper(DBAPI2AsyncConnectionWrapper):
                 sql_parameters=params,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ) as trace:
+            ):
                 cursor = await self.__wrapped__.execute(
-                    prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)),
+                    query,
                     params,
                     *args,
                     **kwargs,
@@ -264,10 +264,8 @@ class AsyncConnectionSaveParamsWrapper(DBAPI2AsyncConnectionWrapper):
                 sql_parameters=None,
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
-            ) as trace:
-                cursor = await self.__wrapped__.execute(
-                    prepend_sql_metadata_comments(query, application=getattr(trace, "application", None)), **kwargs
-                )
+            ):
+                cursor = await self.__wrapped__.execute(query, **kwargs)
 
         return self.__cursor_wrapper__(cursor, self._nr_dbapi2_module, self._nr_connect_params, (args, kwargs))
 

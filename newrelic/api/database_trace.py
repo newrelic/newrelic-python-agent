@@ -29,7 +29,6 @@ _logger = logging.getLogger(__name__)
 _SQL_METADATA_COMMENT_PREFIX = "/*nr_service_guid="
 _SQL_METADATA_COMMENT_SUFFIX = "*/ "
 _SQL_METADATA_COMMENT_PREFIX_BYTES = _SQL_METADATA_COMMENT_PREFIX.encode("utf-8")
-_SQL_METADATA_COMMENT_SUFFIX_BYTES = _SQL_METADATA_COMMENT_SUFFIX.encode("utf-8")
 
 
 def register_database_client(
@@ -80,22 +79,6 @@ def prepend_sql_metadata_comments(sql, application=None):
 
     comment = f'{_SQL_METADATA_COMMENT_PREFIX}"{settings.entity_guid}"{_SQL_METADATA_COMMENT_SUFFIX}'
     return comment + sql if isinstance(sql, str) else comment.encode("utf-8") + sql
-
-
-def strip_sql_metadata_comments(sql):
-    """Remove a comment added by prepend_sql_metadata_comments, for SQL read back from a driver."""
-    if isinstance(sql, str):
-        prefix, suffix = _SQL_METADATA_COMMENT_PREFIX, _SQL_METADATA_COMMENT_SUFFIX
-    elif isinstance(sql, bytes):
-        prefix, suffix = _SQL_METADATA_COMMENT_PREFIX_BYTES, _SQL_METADATA_COMMENT_SUFFIX_BYTES
-    else:
-        return sql
-
-    if not sql.startswith(prefix):
-        return sql
-
-    end = sql.find(suffix, len(prefix))
-    return sql if end == -1 else sql[end + len(suffix) :]
 
 
 class DatabaseTrace(TimeTrace):

@@ -224,8 +224,7 @@ def bedrock_converse_server(loop):
 @pytest.fixture(scope="session")
 def bedrock_agentcore_server(loop):
     """
-    This fixture creates a mocked Bedrock AgentCore backend for InvokeHarness. It is the async counterpart of the
-    bedrock_agentcore_server fixture in external_botocore/conftest.py, which documents why the backend is always mocked.
+    This fixture creates a mocked Bedrock AgentCore backend for InvokeHarness.
     """
     import aiobotocore.session
 

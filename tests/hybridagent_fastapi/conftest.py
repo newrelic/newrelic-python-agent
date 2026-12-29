@@ -25,6 +25,7 @@ _default_settings = {
     "debug.record_transaction_failure": True,
     "debug.log_autorum_middleware": True,
     "opentelemetry.enabled": True,
+    "opentelemetry.metrics.enabled": False,
     "opentelemetry.traces.include": {"fastapi"},
     # Because New Relic natively supports this framework, this needs
     # to be added explicitly to the include list for the Hybrid Agent

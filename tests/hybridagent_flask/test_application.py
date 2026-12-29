@@ -12,10 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
+
 import pytest
 from conftest import async_handler_support, skip_if_not_async_handler_support
 from testing_support.fixtures import dt_enabled
 from testing_support.validators.validate_error_event_attributes import validate_error_event_attributes
+from testing_support.validators.validate_otel_dimensional_metrics import validate_otel_dimensional_metrics
 from testing_support.validators.validate_span_events import validate_span_events
 from testing_support.validators.validate_transaction_errors import validate_transaction_errors
 from testing_support.validators.validate_transaction_event_attributes import validate_transaction_event_attributes
@@ -54,7 +57,8 @@ def target_application():
 
 
 _exact_intrinsics = {"type": "Span"}
-_exact_root_intrinsics = _exact_intrinsics.copy().update({"nr.entryPoint": True})
+_exact_root_intrinsics = _exact_intrinsics.copy()
+_exact_root_intrinsics.update({"nr.entryPoint": True})
 _expected_intrinsics = [
     "traceId",
     "transactionId",
@@ -91,6 +95,21 @@ _test_application_rollup_metrics = [
 
 
 @dt_enabled
+@validate_otel_dimensional_metrics(
+    counter_expected=[
+        (
+            "http.server.active_requests",
+            0.0,
+            {
+                "http.method": "GET",
+                "http.server_name": "localhost",
+                "http.scheme": "http",
+                "http.host": "localhost:80",
+                "http.flavor": "1.0",
+            },
+        )
+    ]
+)
 @validate_transaction_errors(errors=[])
 @validate_transaction_event_attributes(
     required_params={"agent": ["request.headers.host", "response.headers.contentType"], "intrinsic": [], "user": []},
@@ -113,7 +132,11 @@ _test_application_rollup_metrics = [
     unexpected_intrinsics=_unexpected_root_intrinsics,
     exact_agents={"otel.scope.name": "flask", "otel.library.name": "flask"},
     expected_agents=["otel.scope.version", "otel.library.version"],
-    exact_users={"library_name": "flask", "schema_url": "https://opentelemetry.io/schemas/1.11.0"},
+    exact_users={
+        "library_name": "flask",
+        "schema_url": "https://opentelemetry.io/schemas/1.11.0",
+        "span.kind": "server",
+    },
     expected_users=["library_version"],
 )
 def test_opentelemetry_application_index():
@@ -130,6 +153,7 @@ def test_opentelemetry_application_index():
     exact_intrinsics=_exact_root_intrinsics,
     expected_intrinsics=_expected_root_intrinsics,
     unexpected_intrinsics=_unexpected_root_intrinsics,
+    exact_users={"span.kind": "server"},
 )
 def test_opentelemetry_application_async():
     application = target_application()
@@ -144,6 +168,7 @@ def test_opentelemetry_application_async():
     exact_intrinsics=_exact_root_intrinsics,
     expected_intrinsics=_expected_root_intrinsics,
     unexpected_intrinsics=_unexpected_root_intrinsics,
+    exact_users={"span.kind": "server"},
 )
 def test_opentelemetry_application_endpoint():
     application = target_application()
@@ -169,6 +194,7 @@ def test_opentelemetry_application_endpoint():
     exact_intrinsics=_exact_root_intrinsics,
     expected_intrinsics=_expected_root_intrinsics,
     unexpected_intrinsics=_unexpected_root_intrinsics,
+    exact_users={"span.kind": "server"},
 )
 def test_opentelemetry_application_error():
     application = target_application()
@@ -182,6 +208,7 @@ def test_opentelemetry_application_error():
     exact_intrinsics=_exact_root_intrinsics,
     expected_intrinsics=_expected_root_intrinsics,
     unexpected_intrinsics=_unexpected_root_intrinsics,
+    exact_users={"span.kind": "server"},
 )
 def test_opentelemetry_application_abort_404():
     application = target_application()
@@ -195,6 +222,7 @@ def test_opentelemetry_application_abort_404():
     exact_intrinsics=_exact_root_intrinsics,
     expected_intrinsics=_expected_root_intrinsics,
     unexpected_intrinsics=_unexpected_root_intrinsics,
+    exact_users={"span.kind": "server"},
 )
 def test_application_exception_404():
     application = target_application()
@@ -208,6 +236,7 @@ def test_application_exception_404():
     exact_intrinsics=_exact_root_intrinsics,
     expected_intrinsics=_expected_root_intrinsics,
     unexpected_intrinsics=_unexpected_root_intrinsics,
+    exact_users={"span.kind": "server"},
 )
 def test_application_not_found():
     application = target_application()
@@ -221,6 +250,21 @@ _test_application_render_template_string_scoped_metrics = [
 
 
 @dt_enabled
+@validate_otel_dimensional_metrics(
+    counter_expected=[
+        (
+            "http.server.active_requests",
+            0.0,
+            {
+                "http.method": "GET",
+                "http.server_name": "localhost",
+                "http.scheme": "http",
+                "http.host": "localhost:80",
+                "http.flavor": "1.0",
+            },
+        )
+    ]
+)
 @validate_transaction_errors(errors=[])
 @validate_transaction_metrics(
     "template_string",
@@ -232,8 +276,9 @@ _test_application_render_template_string_scoped_metrics = [
     exact_intrinsics=_exact_root_intrinsics,
     expected_intrinsics=_expected_root_intrinsics,
     unexpected_intrinsics=_unexpected_root_intrinsics,
+    exact_users={"span.kind": "server"},
 )
-@validate_span_events(
+@validate_span_events(  # These spans are generated from NR's WSGI instrumentation, not from OTel
     count=2,
     exact_intrinsics=_exact_intrinsics,
     expected_intrinsics=_expected_child_intrinsics,
@@ -262,6 +307,7 @@ def test_application_render_template_string():
     exact_intrinsics=_exact_root_intrinsics,
     expected_intrinsics=_expected_root_intrinsics,
     unexpected_intrinsics=_unexpected_root_intrinsics,
+    exact_users={"span.kind": "server"},
 )
 def test_application_render_template_not_found():
     application = target_application()

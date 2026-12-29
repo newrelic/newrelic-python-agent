@@ -16,7 +16,7 @@ import sys
 from importlib import reload
 
 import pytest
-from testing_support.fixtures import collector_agent_registration_fixture, collector_available_fixture
+from testing_support.fixtures import audit_log, collector_agent_registration_fixture, collector_available_fixture
 from testing_support.fixtures import newrelic_caplog as caplog
 from testing_support.util import NamedTemporaryFile
 

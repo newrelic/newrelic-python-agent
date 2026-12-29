@@ -192,4 +192,280 @@ interactions:
     status:
       code: 200
       message: OK
+- request:
+    body: '{"messages": [{"role": "user", "content": [{"text": "What is the capital
+      of France?"}]}], "inferenceConfig": {"maxTokens": 1024}, "system": [{"text":
+      "Answer the user''s question in one word."}]}'
+    headers:
+      Content-Type:
+      - !!binary |
+        YXBwbGljYXRpb24vanNvbg==
+      authorization:
+      - XXXXXX
+    method: POST
+    uri: https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-2-lite-v1%3A0/converse-stream
+  response:
+    body:
+      string: !!binary |
+        AAAAiwAAAFImcW4yCzpldmVudC10eXBlBwAMbWVzc2FnZVN0YXJ0DTpjb250ZW50LXR5cGUHABBh
+        cHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsicCI6ImFiY2RlZmdoaWprbG1u
+        Iiwicm9sZSI6ImFzc2lzdGFudCJ9uwonDAAAAOYAAABXN7kpQQs6ZXZlbnQtdHlwZQcAEWNvbnRl
+        bnRCbG9ja0RlbHRhDTpjb250ZW50LXR5cGUHABBhcHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5
+        cGUHAAVldmVudHsiY29udGVudEJsb2NrSW5kZXgiOjAsImRlbHRhIjp7InRleHQiOiJUaGUgY2Fw
+        aXRhbCBvZiBGcmFuY2UgaXMgKioifSwicCI6ImFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6QUJD
+        REVGR0hJSktMTU5PUFFSU1RVVldYIn0LGIbaAAAA2AAAAFcpqC+mCzpldmVudC10eXBlBwARY29u
+        dGVudEJsb2NrRGVsdGENOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1lc3NhZ2Ut
+        dHlwZQcABWV2ZW50eyJjb250ZW50QmxvY2tJbmRleCI6MCwiZGVsdGEiOnsidGV4dCI6IlBhcmlz
+        KiouIn0sInAiOiJhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ekFCQ0RFRkdISUpLTE1OT1BRUlNU
+        VVZXWFlaMDEyIn1IFULaAAAAkAAAAFY2LAy4CzpldmVudC10eXBlBwAQY29udGVudEJsb2NrU3Rv
+        cA06Y29udGVudC10eXBlBwAQYXBwbGljYXRpb24vanNvbg06bWVzc2FnZS10eXBlBwAFZXZlbnR7
+        ImNvbnRlbnRCbG9ja0luZGV4IjowLCJwIjoiYWJjZGVmZ2hpamtsIn3C2aZeAAAAjQAAAFEwOMoo
+        CzpldmVudC10eXBlBwALbWVzc2FnZVN0b3ANOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pz
+        b24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJwIjoiYWJjZGVmZ2hpamtsIiwic3RvcFJlYXNvbiI6
+        ImVuZF90dXJuIn0u21TdAAABAAAAAE4/GmBbCzpldmVudC10eXBlBwAIbWV0YWRhdGENOmNvbnRl
+        bnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJtZXRyaWNz
+        Ijp7ImxhdGVuY3lNcyI6NTk5fSwicCI6ImFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6QUJDREVG
+        R0hJSktMTU5PUFFSIiwidXNhZ2UiOnsiaW5wdXRUb2tlbnMiOjYxLCJvdXRwdXRUb2tlbnMiOjks
+        InNlcnZlclRvb2xVc2FnZSI6e30sInRvdGFsVG9rZW5zIjo3MH19h0ro4Q==
+    headers:
+      Connection:
+      - keep-alive
+      Content-Type:
+      - application/vnd.amazon.eventstream
+      Date:
+      - Fri, 11 Dec 2026 00:35:29 GMT
+      Transfer-Encoding:
+      - chunked
+      x-amzn-RequestId:
+      - 048e93a9-cc50-466e-8d5b-7ee35f375dc5
+    status:
+      code: 200
+      message: OK
+- request:
+    body: '{"messages": [{"role": "user", "content": [{"text": "What is the capital
+      of France?"}]}], "inferenceConfig": {"maxTokens": 1024}, "system": [{"text":
+      "Answer the user''s question in one word."}], "toolConfig": {"tools": [{"toolSpec":
+      {"name": "get_capital", "description": "Return the capital of a country.", "inputSchema":
+      {"json": {"properties": {"country": {"title": "Country", "type": "string"}},
+      "required": ["country"], "title": "get_capital_input", "type": "object"}}}}],
+      "toolChoice": {"auto": {}}}}'
+    headers:
+      Content-Type:
+      - !!binary |
+        YXBwbGljYXRpb24vanNvbg==
+      authorization:
+      - XXXXXX
+    method: POST
+    uri: https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-2-lite-v1%3A0/converse-stream
+  response:
+    body:
+      string: !!binary |
+        AAAAkwAAAFJ24bJxCzpldmVudC10eXBlBwAMbWVzc2FnZVN0YXJ0DTpjb250ZW50LXR5cGUHABBh
+        cHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsicCI6ImFiY2RlZmdoaWprbG1u
+        b3BxcnN0dXYiLCJyb2xlIjoiYXNzaXN0YW50In2AaQZuAAAA5AAAAFdNeXohCzpldmVudC10eXBl
+        BwARY29udGVudEJsb2NrU3RhcnQNOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1l
+        c3NhZ2UtdHlwZQcABWV2ZW50eyJjb250ZW50QmxvY2tJbmRleCI6MCwicCI6ImFiY2RlZmciLCJz
+        dGFydCI6eyJ0b29sVXNlIjp7Im5hbWUiOiJnZXRfY2FwaXRhbCIsInRvb2xVc2VJZCI6InRvb2x1
+        c2VfdnVMM0tJaGpsaWhVbGxJeG1Yd0sxbSJ9fX2u3h9+AAAA9gAAAFdXWb7DCzpldmVudC10eXBl
+        BwARY29udGVudEJsb2NrRGVsdGENOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1l
+        c3NhZ2UtdHlwZQcABWV2ZW50eyJjb250ZW50QmxvY2tJbmRleCI6MCwiZGVsdGEiOnsidG9vbFVz
+        ZSI6eyJpbnB1dCI6IntcImNvdW50cnlcIjpcIkZyYW5jZVwifSJ9fSwicCI6ImFiY2RlZmdoaWpr
+        bG1ub3BxcnN0dXZ3eHl6QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzIn3joIUYAAAAkgAA
+        AFZM7F/YCzpldmVudC10eXBlBwAQY29udGVudEJsb2NrU3RvcA06Y29udGVudC10eXBlBwAQYXBw
+        bGljYXRpb24vanNvbg06bWVzc2FnZS10eXBlBwAFZXZlbnR7ImNvbnRlbnRCbG9ja0luZGV4Ijow
+        LCJwIjoiYWJjZGVmZ2hpamtsbW4ifT6pYDsAAACnAAAAUbtJ/Y0LOmV2ZW50LXR5cGUHAAttZXNz
+        YWdlU3RvcA06Y29udGVudC10eXBlBwAQYXBwbGljYXRpb24vanNvbg06bWVzc2FnZS10eXBlBwAF
+        ZXZlbnR7InAiOiJhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ekFCQ0RFRkdISUpLTCIsInN0b3BS
+        ZWFzb24iOiJ0b29sX3VzZSJ9fkH89wAAAOIAAABOplInQQs6ZXZlbnQtdHlwZQcACG1ldGFkYXRh
+        DTpjb250ZW50LXR5cGUHABBhcHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsi
+        bWV0cmljcyI6eyJsYXRlbmN5TXMiOjU2Mn0sInAiOiJhYmNkZWZnaGlqayIsInVzYWdlIjp7Imlu
+        cHV0VG9rZW5zIjo5MjksIm91dHB1dFRva2VucyI6MjYsInNlcnZlclRvb2xVc2FnZSI6e30sInRv
+        dGFsVG9rZW5zIjo5NTV9fdbgI5M=
+    headers:
+      Connection:
+      - keep-alive
+      Content-Type:
+      - application/vnd.amazon.eventstream
+      Date:
+      - Fri, 11 Dec 2026 00:35:44 GMT
+      x-amzn-RequestId:
+      - fa473535-6df0-4150-86b0-c684242460e5
+    status:
+      code: 200
+      message: OK
+- request:
+    body: '{"messages": [{"role": "user", "content": [{"text": "What is the capital
+      of France?"}]}, {"role": "assistant", "content": [{"toolUse": {"toolUseId":
+      "tooluse_vuL3KIhjlihUllIxmXwK1m", "name": "get_capital", "input": {"country":
+      "France"}}}]}, {"role": "user", "content": [{"toolResult": {"toolUseId": "tooluse_vuL3KIhjlihUllIxmXwK1m",
+      "content": [{"text": "Paris"}], "status": "success"}}]}], "inferenceConfig":
+      {"maxTokens": 1024}, "system": [{"text": "Answer the user''s question in one
+      word."}], "toolConfig": {"tools": [{"toolSpec": {"name": "get_capital", "description":
+      "Return the capital of a country.", "inputSchema": {"json": {"properties": {"country":
+      {"title": "Country", "type": "string"}}, "required": ["country"], "title": "get_capital_input",
+      "type": "object"}}}}], "toolChoice": {"auto": {}}}}'
+    headers:
+      Content-Type:
+      - !!binary |
+        YXBwbGljYXRpb24vanNvbg==
+      authorization:
+      - XXXXXX
+    method: POST
+    uri: https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-2-lite-v1%3A0/converse-stream
+  response:
+    body:
+      string: !!binary |
+        AAAAnwAAAFKzEV9wCzpldmVudC10eXBlBwAMbWVzc2FnZVN0YXJ0DTpjb250ZW50LXR5cGUHABBh
+        cHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsicCI6ImFiY2RlZmdoaWprbG1u
+        b3BxcnN0dXZ3eHl6QUJDREVGR0giLCJyb2xlIjoiYXNzaXN0YW50In0i9wVBAAAAywAAAFcO6ML0
+        CzpldmVudC10eXBlBwARY29udGVudEJsb2NrRGVsdGENOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0
+        aW9uL2pzb24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJjb250ZW50QmxvY2tJbmRleCI6MCwiZGVs
+        dGEiOnsidGV4dCI6IlRoZSBjYXBpdGFsIG9mIEZyYW5jZSBpcyBQYXJpcyJ9LCJwIjoiYWJjZGVm
+        Z2hpamtsbW5vcHFyc3QifYH2eAMAAADHAAAAV8sYL/ULOmV2ZW50LXR5cGUHABFjb250ZW50Qmxv
+        Y2tEZWx0YQ06Y29udGVudC10eXBlBwAQYXBwbGljYXRpb24vanNvbg06bWVzc2FnZS10eXBlBwAF
+        ZXZlbnR7ImNvbnRlbnRCbG9ja0luZGV4IjowLCJkZWx0YSI6eyJ0ZXh0IjoiLiJ9LCJwIjoiYWJj
+        ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpBQkNERUZHSElKS0xNTk9QUVJTIn1E+QNUAAAAqAAAAFan
+        ff//CzpldmVudC10eXBlBwAQY29udGVudEJsb2NrU3RvcA06Y29udGVudC10eXBlBwAQYXBwbGlj
+        YXRpb24vanNvbg06bWVzc2FnZS10eXBlBwAFZXZlbnR7ImNvbnRlbnRCbG9ja0luZGV4IjowLCJw
+        IjoiYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpBQkNERUZHSElKIn0cNhiXAAAAhAAAAFE9KKhZ
+        CzpldmVudC10eXBlBwALbWVzc2FnZVN0b3ANOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pz
+        b24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJwIjoiYWJjIiwic3RvcFJlYXNvbiI6ImVuZF90dXJu
+        In2Ke73QAAABEwAAAE4YWo0JCzpldmVudC10eXBlBwAIbWV0YWRhdGENOmNvbnRlbnQtdHlwZQcA
+        EGFwcGxpY2F0aW9uL2pzb24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJtZXRyaWNzIjp7ImxhdGVu
+        Y3lNcyI6NDkxfSwicCI6ImFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6QUJDREVGR0hJSktMTU5P
+        UFFSU1RVVldYWVowMTIzNDU2NyIsInVzYWdlIjp7ImlucHV0VG9rZW5zIjo5ODIsIm91dHB1dFRv
+        a2VucyI6MTAsInNlcnZlclRvb2xVc2FnZSI6e30sInRvdGFsVG9rZW5zIjo5OTJ9fcdxfNE=
+    headers:
+      Connection:
+      - keep-alive
+      Content-Type:
+      - application/vnd.amazon.eventstream
+      Date:
+      - Fri, 11 Dec 2026 00:35:45 GMT
+      Transfer-Encoding:
+      - chunked
+      x-amzn-RequestId:
+      - 7c0a05fc-27c4-490d-818c-84fc0ca40904
+    status:
+      code: 200
+      message: OK
+- request:
+    body: '{"messages": [{"role": "user", "content": [{"text": "What is the capital
+      of France?"}]}, {"role": "assistant", "content": [{"toolUse": {"toolUseId":
+      "tooluse_n5nkPVMiqD5vjfNQaLUvwB", "name": "get_capital", "input": {"country":
+      "France"}}}]}, {"role": "user", "content": [{"toolResult": {"toolUseId": "tooluse_n5nkPVMiqD5vjfNQaLUvwB",
+      "content": [{"text": "Error: Function failed."}], "status": "error"}}]}], "inferenceConfig":
+      {"maxTokens": 1024}, "system": [{"text": "Answer the user''s question in one
+      word."}], "toolConfig": {"tools": [{"toolSpec": {"name": "get_capital", "description":
+      "Return the capital of a country.", "inputSchema": {"json": {"properties": {"country":
+      {"title": "Country", "type": "string"}}, "required": ["country"], "title": "get_capital_input",
+      "type": "object"}}}}], "toolChoice": {"auto": {}}}}'
+    headers:
+      Content-Type:
+      - !!binary |
+        YXBwbGljYXRpb24vanNvbg==
+      authorization:
+      - XXXXXX
+    method: POST
+    uri: https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-2-lite-v1%3A0/converse
+  response:
+    body:
+      string: '{"metrics": {"latencyMs": 568}, "output": {"message": {"content": [{"text":
+        "Sorry, I encountered an issue while trying to retrieve the capital of France.
+        Please try again later or let me know if you need assistance with anything
+        else!"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens":
+        984, "outputTokens": 34, "serverToolUsage": {}, "totalTokens": 1018}}'
+    headers:
+      Connection:
+      - keep-alive
+      Content-Type:
+      - application/json
+      Date:
+      - Fri, 11 Dec 2026 00:35:46 GMT
+      x-amzn-RequestId:
+      - 15a13327-fa9f-41e6-9b48-4146cfae21de
+    status:
+      code: 200
+      message: OK
+- request:
+    body: '{"messages": [{"role": "user", "content": [{"text": "What is the capital
+      of France?"}]}, {"role": "assistant", "content": [{"toolUse": {"toolUseId":
+      "tooluse_vuL3KIhjlihUllIxmXwK1m", "name": "get_capital", "input": {"country":
+      "France"}}}]}, {"role": "user", "content": [{"toolResult": {"toolUseId": "tooluse_vuL3KIhjlihUllIxmXwK1m",
+      "content": [{"text": "Error: Function failed."}], "status": "error"}}]}], "inferenceConfig":
+      {"maxTokens": 1024}, "system": [{"text": "Answer the user''s question in one
+      word."}], "toolConfig": {"tools": [{"toolSpec": {"name": "get_capital", "description":
+      "Return the capital of a country.", "inputSchema": {"json": {"properties": {"country":
+      {"title": "Country", "type": "string"}}, "required": ["country"], "title": "get_capital_input",
+      "type": "object"}}}}], "toolChoice": {"auto": {}}}}'
+    headers:
+      Content-Type:
+      - !!binary |
+        YXBwbGljYXRpb24vanNvbg==
+      authorization:
+      - XXXXXX
+    method: POST
+    uri: https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-2-lite-v1%3A0/converse-stream
+  response:
+    body:
+      string: !!binary |
+        AAAAnQAAAFLJ0QwQCzpldmVudC10eXBlBwAMbWVzc2FnZVN0YXJ0DTpjb250ZW50LXR5cGUHABBh
+        cHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsicCI6ImFiY2RlZmdoaWprbG1u
+        b3BxcnN0dXZ3eHl6QUJDREVGIiwicm9sZSI6ImFzc2lzdGFudCJ9EQf77QAAAMAAAABXeTjz5Qs6
+        ZXZlbnQtdHlwZQcAEWNvbnRlbnRCbG9ja0RlbHRhDTpjb250ZW50LXR5cGUHABBhcHBsaWNhdGlv
+        bi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsiY29udGVudEJsb2NrSW5kZXgiOjAsImRlbHRh
+        Ijp7InRleHQiOiJTb3JyeSJ9LCJwIjoiYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpBQkNERUZH
+        SCJ9/FYrAwAAALwAAABXRRr+Kws6ZXZlbnQtdHlwZQcAEWNvbnRlbnRCbG9ja0RlbHRhDTpjb250
+        ZW50LXR5cGUHABBhcHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsiY29udGVu
+        dEJsb2NrSW5kZXgiOjAsImRlbHRhIjp7InRleHQiOiIsIEkgZW5jb3VudGVyZWQifSwicCI6ImFi
+        Y2RlZmdoaWprbG1ub3BxcnN0In3sKHcIAAAAywAAAFcO6ML0CzpldmVudC10eXBlBwARY29udGVu
+        dEJsb2NrRGVsdGENOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1lc3NhZ2UtdHlw
+        ZQcABWV2ZW50eyJjb250ZW50QmxvY2tJbmRleCI6MCwiZGVsdGEiOnsidGV4dCI6IiBhbiBpc3N1
+        ZSByZXRyaWV2aW5nIHRoZSBjYXBpdGFsIn0sInAiOiJhYmNkZWZnaGlqa2xtbm9wcXIifVhbxBUA
+        AACxAAAAV72KOpoLOmV2ZW50LXR5cGUHABFjb250ZW50QmxvY2tEZWx0YQ06Y29udGVudC10eXBl
+        BwAQYXBwbGljYXRpb24vanNvbg06bWVzc2FnZS10eXBlBwAFZXZlbnR7ImNvbnRlbnRCbG9ja0lu
+        ZGV4IjowLCJkZWx0YSI6eyJ0ZXh0IjoiIG9mIEZyYW5jZS4gUGxlYXNlIn0sInAiOiJhYmNkZWYi
+        ff0wfVYAAADXAAAAV6v4uHcLOmV2ZW50LXR5cGUHABFjb250ZW50QmxvY2tEZWx0YQ06Y29udGVu
+        dC10eXBlBwAQYXBwbGljYXRpb24vanNvbg06bWVzc2FnZS10eXBlBwAFZXZlbnR7ImNvbnRlbnRC
+        bG9ja0luZGV4IjowLCJkZWx0YSI6eyJ0ZXh0IjoiIHRyeSBhZ2FpbiBsYXRlciJ9LCJwIjoiYWJj
+        ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpBQkNERUZHSElKS0xNTk9QUVJTVCJ9/UtkVwAAALwAAABX
+        RRr+Kws6ZXZlbnQtdHlwZQcAEWNvbnRlbnRCbG9ja0RlbHRhDTpjb250ZW50LXR5cGUHABBhcHBs
+        aWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsiY29udGVudEJsb2NrSW5kZXgiOjAs
+        ImRlbHRhIjp7InRleHQiOiIgb3IifSwicCI6ImFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6QUJD
+        REVGIn1J7d1VAAAAxgAAAFf2eAZFCzpldmVudC10eXBlBwARY29udGVudEJsb2NrRGVsdGENOmNv
+        bnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJjb250
+        ZW50QmxvY2tJbmRleCI6MCwiZGVsdGEiOnsidGV4dCI6IiBsZXQifSwicCI6ImFiY2RlZmdoaWpr
+        bG1ub3BxcnN0dXZ3eHl6QUJDREVGR0hJSktMTU5PIn3EqBCkAAAA6wAAAFfPKe3wCzpldmVudC10
+        eXBlBwARY29udGVudEJsb2NrRGVsdGENOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24N
+        Om1lc3NhZ2UtdHlwZQcABWV2ZW50eyJjb250ZW50QmxvY2tJbmRleCI6MCwiZGVsdGEiOnsidGV4
+        dCI6IiBtZSBrbm93IGlmIHlvdSBuZWVkIGFzc2lzdGFuY2UifSwicCI6ImFiY2RlZmdoaWprbG1u
+        b3BxcnN0dXZ3eHl6QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWSJ9U/3xfgAAANQAAABX7FjCpws6
+        ZXZlbnQtdHlwZQcAEWNvbnRlbnRCbG9ja0RlbHRhDTpjb250ZW50LXR5cGUHABBhcHBsaWNhdGlv
+        bi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsiY29udGVudEJsb2NrSW5kZXgiOjAsImRlbHRh
+        Ijp7InRleHQiOiIgd2l0aCBhbnl0aGluZyBlbHNlISJ9LCJwIjoiYWJjZGVmZ2hpamtsbW5vcHFy
+        c3R1dnd4eXpBQkNERUZHSElKS0xNIn3g1/jLAAAAjgAAAFbp/CVbCzpldmVudC10eXBlBwAQY29u
+        dGVudEJsb2NrU3RvcA06Y29udGVudC10eXBlBwAQYXBwbGljYXRpb24vanNvbg06bWVzc2FnZS10
+        eXBlBwAFZXZlbnR7ImNvbnRlbnRCbG9ja0luZGV4IjowLCJwIjoiYWJjZGVmZ2hpaiJ9ze7ZRAAA
+        ALYAAABR5slDvws6ZXZlbnQtdHlwZQcAC21lc3NhZ2VTdG9wDTpjb250ZW50LXR5cGUHABBhcHBs
+        aWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsicCI6ImFiY2RlZmdoaWprbG1ub3Bx
+        cnN0dXZ3eHl6QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowIiwic3RvcFJlYXNvbiI6ImVuZF90
+        dXJuIn2MVmAwAAAA4wAAAE6bMg7xCzpldmVudC10eXBlBwAIbWV0YWRhdGENOmNvbnRlbnQtdHlw
+        ZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJtZXRyaWNzIjp7Imxh
+        dGVuY3lNcyI6NTM5fSwicCI6ImFiY2RlZmdoaWprIiwidXNhZ2UiOnsiaW5wdXRUb2tlbnMiOjk4
+        NCwib3V0cHV0VG9rZW5zIjozMSwic2VydmVyVG9vbFVzYWdlIjp7fSwidG90YWxUb2tlbnMiOjEw
+        MTV9ffjW9k0=
+    headers:
+      Connection:
+      - keep-alive
+      Content-Type:
+      - application/vnd.amazon.eventstream
+      Date:
+      - Fri, 11 Dec 2026 00:35:47 GMT
+      Transfer-Encoding:
+      - chunked
+      x-amzn-RequestId:
+      - a52a3a48-937c-4d8a-abb8-e79fa84c48e5
+    status:
+      code: 200
+      message: OK
 version: 1

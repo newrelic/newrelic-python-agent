@@ -31,7 +31,15 @@ from newrelic.api.llm_custom_attributes import WithLlmCustomAttributes
 from newrelic.common.object_names import callable_name
 from newrelic.common.object_wrapper import transient_function_wrapper
 
-from ._test_agent import AGENT_NAME, PROMPT, agent_recorded_event, agent_recorded_event_error, build_agent
+from ._test_agent import (
+    AGENT_NAME,
+    PROMPT,
+    agent_recorded_event,
+    agent_recorded_event_error,
+    build_agent,
+    exercise_agent,
+    is_streaming,
+)
 from .conftest import EXPECTED_BASIC_VERSION_METRICS, EXPECTED_VERSION_METRICS
 
 EXPECTED_METRICS = [(f"Llm/agent/MicrosoftAgentFramework/run/{AGENT_NAME}", 1)]

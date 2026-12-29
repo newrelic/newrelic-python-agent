@@ -23,11 +23,25 @@ from newrelic.common.object_wrapper import wrap_function_wrapper
 _redis_client_sync_methods = {
     "acl_dryrun",
     "auth",
+    "backup_abort",
+    "backup_cleanup",
+    "backup_list",
+    "backup_seal",
+    "backup_start",
+    "backup_status",
     "bgrewriteaof",
     "bitfield",
+    "bitrangeintarray",
+    "bless_clear",
+    "bless_get",
+    "bless_scan_iter",
+    "bless_scan",
+    "bless_set",
     "blmovem",
     "blmpop",
+    "bzmove",
     "bzmpop",
+    "client_list_iter",
     "client",
     "command_docs",
     "command_getkeysandflags",
@@ -76,6 +90,7 @@ _redis_client_sync_methods = {
     "read",
     "renamenx",
     "rpop",
+    "saddex",
     "script_debug",
     "sdiffcard",
     "sentinel_ckquorum",
@@ -90,11 +105,20 @@ _redis_client_sync_methods = {
     "sentinel_sentinels",
     "sentinel_set",
     "sentinel_slaves",
+    "sexpireat",
+    "sexpiretime",
+    "sexpire",
     "shutdown",
     "sort_ro",
     "sort",
+    "spersist",
+    "spexpireat",
+    "spexpiretime",
+    "spexpire",
     "spop",
+    "spttl",
     "srandmember",
+    "sttl",
     "sunioncard",
     "unwatch",
     "vadd",
@@ -112,6 +136,8 @@ _redis_client_sync_methods = {
     "watch",
     "xcfgset",
     "zlexcount",
+    "zmovemember",
+    "zmove",
     "zrevrangebyscore",
 }
 
@@ -539,7 +565,7 @@ _redis_client_async_methods = {
     "zunionstore",
 }
 
-_redis_client_gen_methods = {"scan_iter", "hscan_iter", "sscan_iter", "zscan_iter"}
+_redis_client_gen_methods = {"bless_scan_iter", "scan_iter", "hscan_iter", "sscan_iter", "zscan_iter"}
 
 _redis_client_methods = _redis_client_sync_methods.union(_redis_client_async_methods)
 

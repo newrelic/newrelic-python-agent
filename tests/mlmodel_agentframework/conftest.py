@@ -27,7 +27,6 @@ from testing_support.ml_testing_utils import set_trace_info
 from newrelic.common.package_version_utils import get_package_version, get_package_version_tuple
 
 from ._clients import *  # noqa: F403
-from ._test_agent import MODEL, build_agent, exercise_agent
 
 _default_settings = {
     "package_reporting.enabled": False,  # Turn off package reporting for testing as it causes slow-downs.

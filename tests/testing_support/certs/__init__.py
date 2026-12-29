@@ -27,7 +27,6 @@ def patch_default_https_context():
     # Patch default SSL contexts to include the testing certificate
     @function_wrapper
     def wrap_create_default_https_context(wrapped, instance, args, kwargs):
-        # return ssl._create_unverified_context()
         context = wrapped(*args, **kwargs)
         context.load_verify_locations(cafile=CERT_PATH)
         return context

@@ -28,6 +28,7 @@ _default_settings = {
     "custom_insights_events.max_attribute_value": 4096,
     "ai_monitoring.enabled": True,
     "opentelemetry.enabled": True,
+    "opentelemetry.metrics.enabled": False,
     "opentelemetry.traces.include": {"dynamodb"},
     # Because this framework has been explicitly disabled
     # (for now), this test ensures that even if `dynamodb`

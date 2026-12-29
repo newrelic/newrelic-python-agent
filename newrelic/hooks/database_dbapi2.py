@@ -40,12 +40,7 @@ class CursorWrapper(ObjectProxy):
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
             ):
-                return self.__wrapped__.execute(
-                    sql,
-                    parameters,
-                    *args,
-                    **kwargs,
-                )
+                return self.__wrapped__.execute(sql, parameters, *args, **kwargs)
         else:
             with DatabaseTrace(
                 sql=sql,
@@ -74,12 +69,7 @@ class CursorWrapper(ObjectProxy):
                 sql_parameters=parameters,
                 source=self.__wrapped__.executemany,
             ):
-                return self.__wrapped__.executemany(
-                    sql,
-                    seq_of_parameters,
-                    *args,
-                    **kwargs,
-                )
+                return self.__wrapped__.executemany(sql, seq_of_parameters, *args, **kwargs)
         else:
             with DatabaseTrace(
                 sql=sql,
@@ -88,12 +78,7 @@ class CursorWrapper(ObjectProxy):
                 cursor_params=self._nr_cursor_params,
                 source=self.__wrapped__.executemany,
             ):
-                return self.__wrapped__.executemany(
-                    sql,
-                    seq_of_parameters,
-                    *args,
-                    **kwargs,
-                )
+                return self.__wrapped__.executemany(sql, seq_of_parameters, *args, **kwargs)
 
     def callproc(self, procname, parameters=DEFAULT):
         with DatabaseTrace(

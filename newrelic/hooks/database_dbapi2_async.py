@@ -39,12 +39,7 @@ class AsyncCursorWrapper(ObjectProxy):
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
             ):
-                return await self.__wrapped__.execute(
-                    sql,
-                    parameters,
-                    *args,
-                    **kwargs,
-                )
+                return await self.__wrapped__.execute(sql, parameters, *args, **kwargs)
         else:
             with DatabaseTrace(
                 sql=sql,
@@ -73,12 +68,7 @@ class AsyncCursorWrapper(ObjectProxy):
                 sql_parameters=parameters,
                 source=self.__wrapped__.executemany,
             ):
-                return await self.__wrapped__.executemany(
-                    sql,
-                    seq_of_parameters,
-                    *args,
-                    **kwargs,
-                )
+                return await self.__wrapped__.executemany(sql, seq_of_parameters, *args, **kwargs)
         else:
             with DatabaseTrace(
                 sql=sql,
@@ -87,12 +77,7 @@ class AsyncCursorWrapper(ObjectProxy):
                 cursor_params=self._nr_cursor_params,
                 source=self.__wrapped__.executemany,
             ):
-                return await self.__wrapped__.executemany(
-                    sql,
-                    seq_of_parameters,
-                    *args,
-                    **kwargs,
-                )
+                return await self.__wrapped__.executemany(sql, seq_of_parameters, *args, **kwargs)
 
     async def callproc(self, procname, parameters=DEFAULT):
         with DatabaseTrace(

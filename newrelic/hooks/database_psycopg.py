@@ -99,12 +99,7 @@ class ConnectionSaveParamsWrapper(DBAPI2ConnectionWrapper):
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
             ):
-                cursor = self.__wrapped__.execute(
-                    query,
-                    params,
-                    *args,
-                    **kwargs,
-                )
+                cursor = self.__wrapped__.execute(query, params, *args, **kwargs)
         else:
             with DatabaseTrace(
                 sql=query,
@@ -249,12 +244,7 @@ class AsyncConnectionSaveParamsWrapper(DBAPI2AsyncConnectionWrapper):
                 execute_params=(args, kwargs),
                 source=self.__wrapped__.execute,
             ):
-                cursor = await self.__wrapped__.execute(
-                    query,
-                    params,
-                    *args,
-                    **kwargs,
-                )
+                cursor = await self.__wrapped__.execute(query, params, *args, **kwargs)
         else:
             with DatabaseTrace(
                 sql=query,

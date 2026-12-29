@@ -1057,6 +1057,121 @@ def extract_bedrock_converse_attrs(kwargs, response, response_headers, model, sp
     return bedrock_attrs
 
 
+def extract_bedrock_harness_request_attrs(kwargs):
+    model_config = next((v for v in (kwargs.get("model") or {}).values() if isinstance(v, dict)), {})
+
+    input_message_list = [
+        {"role": "system", "content": block["text"]} for block in kwargs.get("systemPrompt") or [] if "text" in block
+    ]
+    # Only the newest message is recorded, as earlier messages were recorded by the invocations that produced them.
+    messages = kwargs.get("messages") or []
+    last_message = (messages and messages[-1]) or {}
+    role = last_message.get("role") or "user"
+    input_message_list.extend(
+        {"role": role, "content": block["text"]} for block in last_message.get("content") or [] if "text" in block
+    )
+
+    return {
+        "model": model_config.get("modelId"),
+        "request.max_tokens": model_config.get("maxTokens") or kwargs.get("maxTokens"),
+        "request.temperature": model_config.get("temperature"),
+        "input_message_list": input_message_list,
+    }
+
+
+def handle_bedrock_harness_exception(exc, bedrock_attrs, ft, transaction, request_timestamp):
+    try:
+        error_attributes = bedrock_error_attributes(exc, bedrock_attrs)
+        notice_error_attributes = {
+            "http.statusCode": error_attributes.get("http.statusCode"),
+            "error.message": error_attributes.get("error.message"),
+            "error.code": error_attributes.get("error.code"),
+            "completion_id": str(uuid.uuid4()),
+        }
+        ft.notice_error(attributes=notice_error_attributes)
+        ft.__exit__(*sys.exc_info())
+        error_attributes["duration"] = ft.duration * 1000
+
+        handle_chat_completion_event(transaction, error_attributes, request_timestamp)
+    except Exception:
+        _logger.warning(EXCEPTION_HANDLING_FAILURE_LOG_MESSAGE, exc_info=True)
+
+
+def _wrap_invoke_harness_response(response, bedrock_attrs, ft, settings, stream_wrapper):
+    if not response or not settings.ai_monitoring.streaming.enabled or "stream" not in response:
+        ft.__exit__(None, None, None)
+        return response
+
+    try:
+        response_headers = response.get("ResponseMetadata", {}).get("HTTPHeaders") or {}
+        bedrock_attrs["request_id"] = response_headers.get("x-amzn-requestid")
+
+        # Wrap EventStream object here to intercept __iter__ method instead of instrumenting class.
+        # This class is used in numerous other services in botocore, and would cause conflicts.
+        stream = stream_wrapper(response["stream"])
+        stream._nr_ft = ft
+        stream._nr_bedrock_attrs = bedrock_attrs
+        stream._nr_is_harness = True
+        response["stream"] = stream
+    except Exception:
+        _logger.warning(RESPONSE_PROCESSING_FAILURE_LOG_MESSAGE, exc_info=True)
+        ft.__exit__(None, None, None)
+
+    return response
+
+
+async def _wrap_async_invoke_harness(coro, bedrock_attrs, ft, transaction, settings, request_timestamp):
+    try:
+        response = await coro
+    except Exception as exc:
+        handle_bedrock_harness_exception(exc, bedrock_attrs, ft, transaction, request_timestamp)
+        raise
+
+    return _wrap_invoke_harness_response(response, bedrock_attrs, ft, settings, AsyncEventStreamWrapper)
+
+
+@function_wrapper
+def wrap_bedrock_agentcore_invoke_harness(wrapped, instance, args, kwargs):
+    transaction = current_transaction()
+    if not transaction:
+        return wrapped(*args, **kwargs)
+
+    settings = getattr(transaction, "settings", None)
+    if not settings or not settings.ai_monitoring.enabled:
+        return wrapped(*args, **kwargs)
+
+    request_timestamp = int(1000.0 * time.time())
+
+    transaction.add_ml_model_info("Bedrock", BOTOCORE_VERSION)
+    transaction._add_agent_attribute("llm", True)
+
+    # Function trace is exited once the response stream is consumed, so start manually
+    ft = FunctionTrace(name=wrapped.__name__, group="Llm/completion/Bedrock")
+    ft.__enter__()
+
+    available_metadata = get_trace_linking_metadata()
+    try:
+        bedrock_attrs = extract_bedrock_harness_request_attrs(kwargs)
+    except Exception:
+        _logger.warning(REQUEST_EXTRACTOR_FAILURE_LOG_MESSAGE, exc_info=True)
+        bedrock_attrs = {}
+    bedrock_attrs["span_id"] = available_metadata.get("span.id")
+    bedrock_attrs["trace_id"] = available_metadata.get("trace.id")
+
+    try:
+        response = wrapped(*args, **kwargs)
+    except Exception as exc:
+        handle_bedrock_harness_exception(exc, bedrock_attrs, ft, transaction, request_timestamp)
+        raise
+
+    # aiobotocore clients return a coroutine, which is wrapped directly rather than relying on the
+    # aiobotocore _make_api_call instrumentation, so no request state needs to be stored on the client.
+    if inspect.iscoroutine(response):
+        return _wrap_async_invoke_harness(response, bedrock_attrs, ft, transaction, settings, request_timestamp)
+
+    return _wrap_invoke_harness_response(response, bedrock_attrs, ft, settings, EventStreamWrapper)
+
+
 class BedrockRecordEventMixin:
     def record_events_on_stop_iteration(self, transaction, request_timestamp=None):
         if hasattr(self, "_nr_ft"):
@@ -1111,7 +1226,9 @@ class BedrockRecordEventMixin:
     def record_stream_chunk(self, event, transaction, request_timestamp=None):
         if event:
             try:
-                if getattr(self, "_nr_is_converse", False):
+                if getattr(self, "_nr_is_harness", False):
+                    return self.harness_record_stream_chunk(event)
+                elif getattr(self, "_nr_is_converse", False):
                     return self.converse_record_stream_chunk(event, transaction)
                 else:
                     return self.invoke_record_stream_chunk(event, transaction, request_timestamp)
@@ -1161,6 +1278,49 @@ class BedrockRecordEventMixin:
         if "messageStop" in event:
             bedrock_attrs["response.choices.finish_reason"] = (event.get("messageStop") or {}).get("stopReason", "")
 
+    def harness_record_stream_chunk(self, event):
+        # A harness stream contains one message per agent loop iteration. Each assistant message's text is
+        # recorded as a separate output message, while tool use and tool result content is not recorded here.
+        bedrock_attrs = getattr(self, "_nr_bedrock_attrs", {})
+        if not bedrock_attrs:
+            return
+
+        output_message_list = bedrock_attrs.setdefault("output_message_list", [])
+
+        if "messageStart" in event:
+            role = (event.get("messageStart") or {}).get("role")
+            self._nr_harness_message_role = role
+            if role == "assistant":
+                output_message_list.append({"role": "assistant", "content": ""})
+
+        elif "contentBlockDelta" in event:
+            if getattr(self, "_nr_harness_message_role", "assistant") != "assistant":
+                return
+
+            content = ((event.get("contentBlockDelta") or {}).get("delta") or {}).get("text")
+            if not content:
+                return
+
+            if not output_message_list:
+                output_message_list.append({"role": "assistant", "content": ""})
+            output_message_list[-1]["content"] += content
+
+            if not hasattr(self, "_nr_time_to_first_token"):
+                self._nr_time_to_first_token = int(1000.0 * time.time()) - self._nr_request_timestamp
+
+        elif "messageStop" in event:
+            bedrock_attrs["response.choices.finish_reason"] = (event.get("messageStop") or {}).get("stopReason")
+            # Drop assistant messages that contained no text, such as iterations that only requested tool calls.
+            if output_message_list and not output_message_list[-1].get("content"):
+                output_message_list.pop()
+
+        elif "metadata" in event:
+            # Usage is reported once for the entire invocation, across all agent loop iterations.
+            usage = (event.get("metadata") or {}).get("usage") or {}
+            bedrock_attrs["response.usage.prompt_tokens"] = usage.get("inputTokens")
+            bedrock_attrs["response.usage.completion_tokens"] = usage.get("outputTokens")
+            bedrock_attrs["response.usage.total_tokens"] = usage.get("totalTokens")
+
 
 class EventStreamWrapper(ObjectProxy):
     def __iter__(self):
@@ -1169,6 +1329,7 @@ class EventStreamWrapper(ObjectProxy):
         g._nr_bedrock_attrs = getattr(self, "_nr_bedrock_attrs", {})
         g._nr_model_extractor = getattr(self, "_nr_model_extractor", NULL_EXTRACTOR)
         g._nr_is_converse = getattr(self, "_nr_is_converse", False)
+        g._nr_is_harness = getattr(self, "_nr_is_harness", False)
         return g
 
 
@@ -1208,6 +1369,7 @@ class AsyncEventStreamWrapper(ObjectProxy):
         g._nr_bedrock_attrs = getattr(self, "_nr_bedrock_attrs", {})
         g._nr_model_extractor = getattr(self, "_nr_model_extractor", NULL_EXTRACTOR)
         g._nr_is_converse = getattr(self, "_nr_is_converse", False)
+        g._nr_is_harness = getattr(self, "_nr_is_harness", False)
         return g
 
 
@@ -1886,6 +2048,7 @@ CUSTOM_TRACE_POINTS = {
     ),
     ("bedrock-runtime", "converse"): wrap_bedrock_runtime_converse(response_streaming=False),
     ("bedrock-runtime", "converse_stream"): wrap_bedrock_runtime_converse(response_streaming=True),
+    ("bedrock-agentcore", "invoke_harness"): wrap_bedrock_agentcore_invoke_harness,
 }
 
 

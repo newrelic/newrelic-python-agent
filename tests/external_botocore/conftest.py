@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _mock_external_bedrock_agentcore_server_harness import MockExternalBedrockAgentCoreHarnessServer
 from _mock_external_bedrock_server_converse import MockExternalBedrockConverseServer, extract_shortened_prompt_converse
 from _mock_external_bedrock_server_invoke_model import MockExternalBedrockServer, extract_shortened_prompt
 from botocore.response import StreamingBody
@@ -153,6 +154,33 @@ def bedrock_converse_server():
         )
         with BEDROCK_CONVERSE_AUDIT_LOG_FILE.open("w", encoding="utf-8") as audit_log_fp:
             json.dump(bedrock_audit_log_contents, fp=audit_log_fp, indent=4)
+
+
+@pytest.fixture(scope="session")
+def bedrock_agentcore_server():
+    """
+    This fixture creates a mocked Bedrock AgentCore backend for InvokeHarness. Responses are synthesized from the
+    InvokeHarness service model, so the events these tests validate reflect the API schema and not captured service
+    traffic.
+
+    NEW_RELIC_TESTING_RECORD_BEDROCK_RESPONSES does not apply to this fixture. Running against a real backend requires
+    a provisioned harness (harness ARN, execution role, and bedrock-agentcore permissions), and a real harness cannot
+    be relied on to produce the mid-stream error and tool-only iteration cases.
+    """
+    import boto3
+
+    with MockExternalBedrockAgentCoreHarnessServer() as server:
+        client = boto3.client(
+            "bedrock-agentcore",
+            "us-east-1",
+            endpoint_url=f"http://localhost:{server.port}",
+            aws_access_key_id="NOT-A-REAL-SECRET",
+            aws_secret_access_key="NOT-A-REAL-SECRET",
+        )
+        if not hasattr(client, "invoke_harness"):
+            pytest.skip(reason="Bedrock AgentCore InvokeHarness not available.")
+
+        yield client
 
 
 # Intercept outgoing requests and log to file for mocking

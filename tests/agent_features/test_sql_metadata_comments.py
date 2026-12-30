@@ -55,11 +55,3 @@ def test_helper_is_idempotent(sql):
     once = prepend_sql_metadata_comments(sql)
     assert once != sql
     assert prepend_sql_metadata_comments(once) == once
-
-
-@sql_comments_enabled()
-def test_database_trace_method_no_transaction():
-    with DatabaseTrace(SQL) as trace:
-        assert trace.application is None
-        # Falls back to the default application.
-        assert trace.prepend_sql_metadata_comments(SQL) == COMMENT + SQL

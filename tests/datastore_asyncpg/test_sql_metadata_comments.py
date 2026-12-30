@@ -128,7 +128,15 @@ def test_comment_recorded_on_trace(exercise_db):
 
     _test()
     assert recorded
-    assert all(s.startswith(COMMENT) for s in recorded), recorded
+
+    def has_comment(sql):
+        # The trace SQL for a prepared statement is "PREPARE <name> FROM '<query>'",
+        # so its comment sits inside the quotes, in front of the query.
+        if sql.startswith("PREPARE "):
+            return f"FROM '{COMMENT}" in sql
+        return sql.startswith(COMMENT)
+
+    assert all(has_comment(s) for s in recorded), recorded
 
 
 @sql_comments_enabled()

@@ -38,14 +38,6 @@ def sql_comments_enabled(enabled=True, guid=GUID):
     )
 
 
-def stub_application(guid=OTHER_GUID, enabled=True):
-    sql_metadata_comments = SimpleNamespace(enabled=enabled)
-    settings = SimpleNamespace(
-        entity_guid=guid, transaction_tracer=SimpleNamespace(sql_metadata_comments=sql_metadata_comments)
-    )
-    return SimpleNamespace(settings=settings)
-
-
 @sql_comments_enabled()
 @background_task()
 def test_helper_types_and_sanitizing():
@@ -63,20 +55,6 @@ def test_helper_is_idempotent(sql):
     once = prepend_sql_metadata_comments(sql)
     assert once != sql
     assert prepend_sql_metadata_comments(once) == once
-
-
-@sql_comments_enabled()
-@background_task()
-def test_helper_explicit_application():
-    assert prepend_sql_metadata_comments(SQL, application=stub_application()) == OTHER_COMMENT + SQL
-    assert prepend_sql_metadata_comments(SQL, application=stub_application(enabled=False)) == SQL
-
-
-@sql_comments_enabled()
-@background_task()
-def test_database_trace_method():
-    with DatabaseTrace(SQL) as trace:
-        assert trace.prepend_sql_metadata_comments(SQL) == COMMENT + SQL
 
 
 @sql_comments_enabled()

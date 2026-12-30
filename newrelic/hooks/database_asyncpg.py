@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from newrelic.api.database_trace import DatabaseTrace, register_database_client
+from newrelic.api.database_trace import DatabaseTrace, prepend_sql_metadata_comments, register_database_client
 from newrelic.api.datastore_trace import DatastoreTrace
 from newrelic.common.object_wrapper import ObjectProxy, wrap_function_wrapper
 
@@ -76,6 +76,7 @@ class ProtocolProxy(ObjectProxy):
             return await self.__wrapped__.execute(state, *args, **kwargs)
 
     async def query(self, query, *args, **kwargs):
+        query = prepend_sql_metadata_comments(query)
         with DatabaseTrace(
             query,
             dbapi2_module=PostgresApi,
@@ -85,6 +86,7 @@ class ProtocolProxy(ObjectProxy):
             return await self.__wrapped__.query(query, *args, **kwargs)
 
     async def prepare(self, stmt_name, query, *args, **kwargs):
+        query = prepend_sql_metadata_comments(query)
         with DatabaseTrace(
             f"PREPARE {stmt_name} FROM '{query}'",
             dbapi2_module=PostgresApi,

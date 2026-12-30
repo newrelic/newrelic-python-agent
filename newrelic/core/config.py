@@ -55,6 +55,9 @@ CUSTOM_EVENT_RESERVOIR_SIZE = 3600
 LOG_EVENT_RESERVOIR_SIZE = 10000
 ML_EVENT_RESERVOIR_SIZE = 100000
 
+# Characters permitted in an entity GUID received from the collector
+ALLOWED_ENTITY_GUID = re.compile(r"^[A-Za-z0-9_-]+$")
+
 # settings that should be completely ignored if set server side
 IGNORED_SERVER_SIDE_SETTINGS = [
     "utilization.logical_processors",
@@ -232,6 +235,10 @@ class TransactionTracerSettings(Settings):
 
 
 class TransactionTracerAttributesSettings(Settings):
+    pass
+
+
+class TransactionTracerSqlMetadataCommentsSettings(Settings):
     pass
 
 
@@ -642,6 +649,7 @@ _settings.transaction_segments = TransactionSegmentSettings()
 _settings.transaction_segments.attributes = TransactionSegmentAttributesSettings()
 _settings.transaction_tracer = TransactionTracerSettings()
 _settings.transaction_tracer.attributes = TransactionTracerAttributesSettings()
+_settings.transaction_tracer.sql_metadata_comments = TransactionTracerSqlMetadataCommentsSettings()
 _settings.utilization = UtilizationSettings()
 
 
@@ -1065,6 +1073,9 @@ _settings.transaction_segments.attributes.include = _environ_as_set(
 _settings.transaction_tracer.enabled = True
 _settings.transaction_tracer.transaction_threshold = None
 _settings.transaction_tracer.record_sql = "obfuscated"
+_settings.transaction_tracer.sql_metadata_comments.enabled = _environ_as_bool(
+    "NEW_RELIC_TRANSACTION_TRACER_SQL_METADATA_COMMENTS_ENABLED", default=False
+)
 _settings.transaction_tracer.stack_trace_threshold = 0.5
 _settings.transaction_tracer.explain_enabled = True
 _settings.transaction_tracer.explain_threshold = 0.5
@@ -1553,6 +1564,16 @@ def apply_server_side_settings(server_side_config=None, settings=_settings):
 
     for name, value in server_side_config.items():
         apply_config_setting(settings_snapshot, name, value)
+
+    # entity_guid is interpolated into SQL comments, so only allow a safe character set.
+    if settings_snapshot.entity_guid is not None and not ALLOWED_ENTITY_GUID.fullmatch(
+        str(settings_snapshot.entity_guid)
+    ):
+        _logger.debug(
+            "Received an invalid entity_guid '%s' from the collector. It will not be used.",
+            settings_snapshot.entity_guid,
+        )
+        apply_config_setting(settings_snapshot, "entity_guid", None)
 
     event_harvest_config = server_side_config.get("event_harvest_config", {})
     harvest_limits = event_harvest_config.get("harvest_limits", {})

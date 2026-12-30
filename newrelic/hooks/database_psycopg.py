@@ -16,7 +16,7 @@ import inspect
 import os
 from urllib.parse import parse_qsl, unquote
 
-from newrelic.api.database_trace import DatabaseTrace, register_database_client
+from newrelic.api.database_trace import DatabaseTrace, prepend_sql_metadata_comments, register_database_client
 from newrelic.api.function_trace import FunctionTrace
 from newrelic.common.object_names import callable_name
 from newrelic.common.object_wrapper import ObjectProxy, wrap_function_wrapper, wrap_object
@@ -88,6 +88,7 @@ class ConnectionSaveParamsWrapper(DBAPI2ConnectionWrapper):
         if hasattr(query, "as_string"):
             query = query.as_string(self)
 
+        query = prepend_sql_metadata_comments(query)
         if params is not DEFAULT:
             with DatabaseTrace(
                 sql=query,
@@ -232,6 +233,7 @@ class AsyncConnectionSaveParamsWrapper(DBAPI2AsyncConnectionWrapper):
         if hasattr(query, "as_string"):
             query = query.as_string(self)
 
+        query = prepend_sql_metadata_comments(query)
         if params is not DEFAULT:
             with DatabaseTrace(
                 sql=query,

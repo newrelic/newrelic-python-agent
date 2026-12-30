@@ -39,6 +39,7 @@ def load_tests():
 
 _quoting_styles = {
     "sqlite": "single",
+    "mssql": "single+double",
     "mysql": "single+double",
     "postgres": "single+dollar",
     "oracle": "single+oracle",

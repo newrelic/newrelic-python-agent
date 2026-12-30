@@ -12,17 +12,38 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Tests for the SQL metadata comment API itself. Each database driver suite runs the
-# instrumentation tests in datastore_mysql/_test_sql_metadata_comments.py.
+# Tests for the SQL metadata comment API itself. Each database driver suite has its own
+# copy of the instrumentation tests in its test_sql_metadata_comments.py.
+
+from types import SimpleNamespace
 
 import pytest
-from datastore_mysql._test_sql_metadata_comments import COMMENT, OTHER_COMMENT, sql_comments_enabled, stub_application
+from testing_support.fixtures import override_application_settings
 
 from newrelic.api.background_task import background_task
 from newrelic.api.database_trace import DatabaseTrace, prepend_sql_metadata_comments
 from newrelic.api.time_trace import current_trace
 
+GUID = "MTIzNHxBUE18QVBQTElDQVRJT058MQ"
+COMMENT = f'/*nr_service_guid="{GUID}"*/ '
+OTHER_GUID = "T1RIRVJ8QVBNfEFQUExJQ0FUSU9OfDI"
+OTHER_COMMENT = f'/*nr_service_guid="{OTHER_GUID}"*/ '
+
 SQL = "SELECT 1"
+
+
+def sql_comments_enabled(enabled=True, guid=GUID):
+    return override_application_settings(
+        {"transaction_tracer.sql_metadata_comments.enabled": enabled, "entity_guid": guid}
+    )
+
+
+def stub_application(guid=OTHER_GUID, enabled=True):
+    sql_metadata_comments = SimpleNamespace(enabled=enabled)
+    settings = SimpleNamespace(
+        entity_guid=guid, transaction_tracer=SimpleNamespace(sql_metadata_comments=sql_metadata_comments)
+    )
+    return SimpleNamespace(settings=settings)
 
 
 @sql_comments_enabled()

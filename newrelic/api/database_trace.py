@@ -61,7 +61,7 @@ def prepend_sql_metadata_comments(sql):
         return sql
 
     txn = current_transaction()
-    application = txn and txn.application or application_instance(activate=False)
+    application = (txn and txn.application) or application_instance(activate=False)
 
     if not application:
         return sql

@@ -602,7 +602,23 @@ def _record_completion_success(
         # If the user has registered a callback to compute token counts it should always be preferred.
         token_count_callback = settings.ai_monitoring.llm_token_count_callback
         if token_count_callback:
-            input_message_content = " ".join(content for msg in input_message_list if (content := msg.get("content")))
+            input_contents = []
+            for message in input_message_list:
+                content = message.get("content")
+                # Join text parts within a Chat message without adding separators between them.
+                if (
+                    response is not None
+                    and "messages" in kwargs
+                    and isinstance(content, list)
+                    and all(
+                        isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str)
+                        for part in content
+                    )
+                ):
+                    content = "".join(part["text"] for part in content)
+                if content:
+                    input_contents.append(content)
+            input_message_content = " ".join(input_contents)
             if input_message_content:
                 response_prompt_tokens = token_count_callback(request_model, input_message_content)
             output_message_content = " ".join(content for msg in output_message_list if (content := msg.get("content")))
